@@ -36,16 +36,27 @@ The app is available at `https://todos.example.com/`.
 
 Set the application base path in the systemd service:
 
+```sh
+sudo systemctl edit mytodos
+```
+
+Add this override, save, and close the editor:
+
 ```ini
+[Service]
 Environment=MYTODOS_BASE_PATH=/mytodos
 ```
 
-Then reload and restart MyTodos:
+Reload and restart MyTodos, then verify the upstream response before testing Nginx:
 
 ```sh
 sudo systemctl daemon-reload
 sudo systemctl restart mytodos
+sudo systemctl show mytodos --property=Environment
+curl -i http://127.0.0.1:8000/mytodos/
 ```
+
+The environment output must include `MYTODOS_BASE_PATH=/mytodos`; the `curl` request should return `200` with `Content-Type: text/html`. If it returns `{"error":"Not found"}`, the running server does not have the prefix configured or is still running an older `server.py`. Check the service environment and confirm the deployed copy of `server.py` is current.
 
 Use this `server` block. **Do not add a trailing slash to `proxy_pass`**: Nginx must forward the `/mytodos/` prefix to the application.
 
