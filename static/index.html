@@ -62,6 +62,10 @@
             <option value="chores">Chores</option>
             <option value="todo">To-do</option>
           </select>
+          <div class="deadline-entry">
+            <label for="new-list-due">Deadline (optional)</label>
+            <input id="new-list-due" type="date">
+          </div>
           <button class="button primary full-width" type="submit">Add list</button>
         </form>
         <p id="sidebar-error" class="error" role="alert"></p>
@@ -79,6 +83,7 @@
             <div>
               <span id="list-kind" class="kind-label"></span>
               <h2 id="list-title"></h2>
+              <p id="list-deadline" class="main-list-deadline" hidden></p>
               <p id="list-summary" class="muted"></p>
             </div>
             <div class="list-actions">
@@ -90,10 +95,6 @@
             <span class="plus-mark" aria-hidden="true">+</span>
             <input id="new-item-text" maxlength="300" placeholder="Add an item..." aria-label="New list item" required>
             <button class="button primary" type="submit">Add item</button>
-            <div class="deadline-entry">
-              <label for="new-item-due">Deadline (optional)</label>
-              <input id="new-item-due" type="date">
-            </div>
           </form>
           <div id="item-list" class="item-list"></div>
         </div>

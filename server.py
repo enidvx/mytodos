@@ -96,6 +96,7 @@ def initialize_database(path=None):
                 household_id INTEGER NOT NULL REFERENCES households(id) ON DELETE CASCADE,
                 name TEXT NOT NULL,
                 kind TEXT NOT NULL CHECK (kind IN ('grocery', 'chores', 'todo')),
+                due_date TEXT,
                 created_at INTEGER NOT NULL
             );
             CREATE TABLE IF NOT EXISTS items (
@@ -103,7 +104,6 @@ def initialize_database(path=None):
                 list_id INTEGER NOT NULL REFERENCES lists(id) ON DELETE CASCADE,
                 text TEXT NOT NULL,
                 completed INTEGER NOT NULL DEFAULT 0 CHECK (completed IN (0, 1)),
-                due_date TEXT,
                 created_at INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS lists_household_idx ON lists(household_id);
@@ -111,11 +111,11 @@ def initialize_database(path=None):
             CREATE INDEX IF NOT EXISTS sessions_expiry_idx ON sessions(expires_at);
             """
         )
-        item_columns = {
-            row["name"] for row in conn.execute("PRAGMA table_info(items)")
+        list_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(lists)")
         }
-        if "due_date" not in item_columns:
-            conn.execute("ALTER TABLE items ADD COLUMN due_date TEXT")
+        if "due_date" not in list_columns:
+            conn.execute("ALTER TABLE lists ADD COLUMN due_date TEXT")
     return path
 
 
@@ -446,8 +446,8 @@ class HouseholdHandler(BaseHTTPRequestHandler):
         with database(self.db_path) as conn:
             rows = conn.execute(
                 """
-                SELECT lists.id AS list_id, lists.name, lists.kind,
-                       items.id AS item_id, items.text, items.completed, items.due_date
+                SELECT lists.id AS list_id, lists.name, lists.kind, lists.due_date,
+                       items.id AS item_id, items.text, items.completed
                 FROM lists
                 LEFT JOIN items ON items.list_id = lists.id
                 WHERE lists.household_id = ?
@@ -462,7 +462,6 @@ class HouseholdHandler(BaseHTTPRequestHandler):
                     "id": row["item_id"],
                     "text": row["text"],
                     "completed": bool(row["completed"]),
-                    "dueDate": row["due_date"],
                 }
                 if row["item_id"] is not None
                 else None
@@ -472,6 +471,7 @@ class HouseholdHandler(BaseHTTPRequestHandler):
                     "id": row["list_id"],
                     "name": row["name"],
                     "kind": row["kind"],
+                    "dueDate": row["due_date"],
                     "items": [],
                 }
             if item:
@@ -492,10 +492,16 @@ class HouseholdHandler(BaseHTTPRequestHandler):
         if kind not in LIST_KINDS:
             self._json(HTTPStatus.BAD_REQUEST, {"error": "Choose grocery, chores, or todo"})
             return
+        try:
+            due_date = validate_due_date(data.get("dueDate"))
+        except ValueError as error:
+            self._json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
+            return
         with database(self.db_path) as conn:
             cursor = conn.execute(
-                "INSERT INTO lists(household_id, name, kind, created_at) VALUES (?, ?, ?, ?)",
-                (user["household_id"], name.strip(), kind, int(time.time())),
+                "INSERT INTO lists(household_id, name, kind, due_date, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (user["household_id"], name.strip(), kind, due_date, int(time.time())),
             )
             list_id = cursor.lastrowid
         self.event_hub.publish(user["household_id"])
@@ -540,14 +546,15 @@ class HouseholdHandler(BaseHTTPRequestHandler):
         except ValueError as error:
             self._json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
             return
+        if "dueDate" in data:
+            self._json(
+                HTTPStatus.BAD_REQUEST,
+                {"error": "Deadlines belong to lists, not items"},
+            )
+            return
         text = data.get("text")
         if not isinstance(text, str) or not 1 <= len(text.strip()) <= 300:
             self._json(HTTPStatus.BAD_REQUEST, {"error": "Item must be 1-300 characters"})
-            return
-        try:
-            due_date = validate_due_date(data.get("dueDate"))
-        except ValueError as error:
-            self._json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
             return
         with database(self.db_path) as conn:
             belongs = conn.execute(
@@ -558,9 +565,8 @@ class HouseholdHandler(BaseHTTPRequestHandler):
                 self._json(HTTPStatus.NOT_FOUND, {"error": "List not found"})
                 return
             cursor = conn.execute(
-                "INSERT INTO items(list_id, text, due_date, created_at) "
-                "VALUES (?, ?, ?, ?)",
-                (list_id, text.strip(), due_date, int(time.time())),
+                "INSERT INTO items(list_id, text, created_at) VALUES (?, ?, ?)",
+                (list_id, text.strip(), int(time.time())),
             )
             item_id = cursor.lastrowid
         self.event_hub.publish(user["household_id"])
@@ -571,6 +577,12 @@ class HouseholdHandler(BaseHTTPRequestHandler):
             data = self._body()
         except ValueError as error:
             self._json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
+            return
+        if "dueDate" in data:
+            self._json(
+                HTTPStatus.BAD_REQUEST,
+                {"error": "Deadlines belong to lists, not items"},
+            )
             return
         fields = []
         values = []
@@ -587,14 +599,6 @@ class HouseholdHandler(BaseHTTPRequestHandler):
                 return
             fields.append("text = ?")
             values.append(text.strip())
-        if "dueDate" in data:
-            try:
-                due_date = validate_due_date(data["dueDate"])
-            except ValueError as error:
-                self._json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
-                return
-            fields.append("due_date = ?")
-            values.append(due_date)
         if not fields:
             self._json(HTTPStatus.BAD_REQUEST, {"error": "No item changes provided"})
             return

@@ -46,7 +46,7 @@ python3 cli.py --db /srv/mytodos.sqlite3 set-password alice
 
 ## Use
 
-Sign in with a provisioned username and password. Create grocery, chore, or to-do lists, add items, check them off by selecting the checkbox or item text, and remove items or lists. Items can have an optional deadline; upcoming dates within 14 days are highlighted in yellow, while overdue items are shown in red with how long they are overdue. Other signed-in members of the same household see changes immediately. Household data is isolated from other households.
+Sign in with a provisioned username and password. Create grocery, chore, or to-do lists, add items, check them off by selecting the checkbox or item text, and remove items or lists. Lists can have an optional deadline; upcoming dates within 14 days are highlighted in yellow, while overdue dates are shown in red with how long they are overdue. Other signed-in members of the same household see changes immediately. Household data is isolated from other households.
 
 The app opens in dark mode. Use the toggle in the top-right corner to switch to light mode; your choice is remembered in that browser.
 

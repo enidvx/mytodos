@@ -94,9 +94,10 @@ class AppTestCase(unittest.TestCase):
 
         status, lists, _ = self.request("GET", "/api/lists", cookie=alice)
         self.assertEqual(status, 200)
+        self.assertIsNone(lists[0]["dueDate"])
         self.assertEqual(
             lists[0]["items"],
-            [{"id": item_id, "text": "Apples", "completed": False, "dueDate": None}],
+            [{"id": item_id, "text": "Apples", "completed": False}],
         )
 
         bob = self.login("bob", "another correct password")
@@ -179,49 +180,51 @@ class AppTestCase(unittest.TestCase):
         )
         self.assertEqual(status, 400)
 
-    def test_item_deadlines_are_validated_and_can_be_cleared(self):
+    def test_list_deadlines_are_validated_and_returned(self):
         alice = self.login("alice", "correct horse battery staple")
-        _, created_list, _ = self.request(
-            "POST", "/api/lists", {"name": "Errands", "kind": "todo"}, alice
+        status, created_list, _ = self.request(
+            "POST",
+            "/api/lists",
+            {"name": "Errands", "kind": "todo", "dueDate": "2040-02-29"},
+            alice,
         )
+        self.assertEqual(status, 201)
         list_id = created_list["id"]
 
         status, _, _ = self.request(
             "POST",
-            f"/api/lists/{list_id}/items",
-            {"text": "Pick up parcel", "dueDate": "2040-02-29"},
+            "/api/lists",
+            {"name": "Invalid date", "kind": "todo", "dueDate": "2041-02-29"},
             alice,
         )
-        self.assertEqual(status, 201)
-        status, lists, _ = self.request("GET", "/api/lists", cookie=alice)
-        self.assertEqual(status, 200)
-        item = lists[0]["items"][0]
-        self.assertEqual(item["dueDate"], "2040-02-29")
+        self.assertEqual(status, 400)
 
+        status, created_item, _ = self.request(
+            "POST", f"/api/lists/{list_id}/items", {"text": "Pick up parcel"}, alice
+        )
+        self.assertEqual(status, 201)
         status, _, _ = self.request(
             "POST",
             f"/api/lists/{list_id}/items",
-            {"text": "Invalid date", "dueDate": "2041-02-29"},
+            {"text": "Item deadline", "dueDate": "2040-02-29"},
             alice,
         )
         self.assertEqual(status, 400)
         status, _, _ = self.request(
             "PATCH",
-            f"/api/items/{item['id']}",
-            {"dueDate": "not-a-date"},
+            f"/api/items/{created_item['id']}",
+            {"dueDate": "2040-02-29"},
             alice,
         )
         self.assertEqual(status, 400)
-
-        status, _, _ = self.request(
-            "PATCH", f"/api/items/{item['id']}", {"dueDate": None}, alice
-        )
-        self.assertEqual(status, 200)
         status, lists, _ = self.request("GET", "/api/lists", cookie=alice)
         self.assertEqual(status, 200)
-        self.assertIsNone(lists[0]["items"][0]["dueDate"])
+        self.assertEqual(lists[0]["dueDate"], "2040-02-29")
+        self.assertEqual(len(lists[0]["items"]), 1)
+        self.assertEqual(lists[0]["items"][0]["text"], "Pick up parcel")
+        self.assertNotIn("dueDate", lists[0]["items"][0])
 
-    def test_existing_database_migrates_items_with_deadlines(self):
+    def test_database_migrates_list_deadline_and_preserves_item_data(self):
         legacy_path = Path(self.temp_dir.name) / "legacy.sqlite3"
         with sqlite3.connect(legacy_path) as conn:
             conn.executescript(
@@ -242,21 +245,26 @@ class AppTestCase(unittest.TestCase):
                     list_id INTEGER NOT NULL REFERENCES lists(id),
                     text TEXT NOT NULL,
                     completed INTEGER NOT NULL DEFAULT 0,
+                    due_date TEXT,
                     created_at INTEGER NOT NULL
                 );
                 INSERT INTO households VALUES (1, 'Home');
                 INSERT INTO lists VALUES (1, 1, 'Groceries', 'grocery', 1);
-                INSERT INTO items VALUES (1, 1, 'Apples', 0, 1);
+                INSERT INTO items VALUES (1, 1, 'Apples', 0, '2040-02-29', 1);
                 """
             )
 
         initialize_database(legacy_path)
         with database(legacy_path) as conn:
-            columns = {row["name"] for row in conn.execute("PRAGMA table_info(items)")}
-            item = conn.execute("SELECT text, due_date FROM items WHERE id = 1").fetchone()
-        self.assertIn("due_date", columns)
-        self.assertEqual(item["text"], "Apples")
-        self.assertIsNone(item["due_date"])
+            list_columns = {row["name"] for row in conn.execute("PRAGMA table_info(lists)")}
+            row = conn.execute(
+                "SELECT lists.due_date, items.text, items.due_date AS old_item_date "
+                "FROM lists JOIN items ON items.list_id = lists.id WHERE lists.id = 1"
+            ).fetchone()
+        self.assertIn("due_date", list_columns)
+        self.assertIsNone(row["due_date"])
+        self.assertEqual(row["text"], "Apples")
+        self.assertEqual(row["old_item_date"], "2040-02-29")
 
     def test_other_household_member_receives_live_refresh(self):
         alice = self.login("alice", "correct horse battery staple")

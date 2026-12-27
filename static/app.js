@@ -88,11 +88,17 @@ function createListButton(list) {
   name.className = "list-link-name";
   name.textContent = list.name;
 
+  const copy = document.createElement("span");
+  copy.className = "list-link-copy";
+  copy.append(name);
+  const deadline = createDeadline(list.dueDate);
+  if (deadline) copy.append(deadline);
+
   const remaining = document.createElement("span");
   remaining.className = "list-link-count";
   remaining.textContent = String(list.items.filter((item) => !item.completed).length);
 
-  button.append(icon, name, remaining);
+  button.append(icon, copy, remaining);
   button.addEventListener("click", () => {
     activeListId = list.id;
     render();
@@ -107,24 +113,18 @@ function calendarDayNumber(year, month, day) {
   return value.getTime() / 86400000;
 }
 
-function createDeadline(item) {
-  if (!item.dueDate) return null;
+function createDeadline(dueDateValue) {
+  if (!dueDateValue) return null;
 
-  const [year, month, day] = item.dueDate.split("-").map(Number);
-  const dueDate = new Date(`${item.dueDate}T00:00:00`);
+  const [year, month, day] = dueDateValue.split("-").map(Number);
+  const dueDate = new Date(`${dueDateValue}T00:00:00`);
   const formattedDate = new Intl.DateTimeFormat(undefined, {
     year: "numeric",
     month: "short",
     day: "numeric",
   }).format(dueDate);
   const deadline = document.createElement("span");
-  deadline.className = "item-deadline";
-
-  if (item.completed) {
-    deadline.classList.add("completed");
-    deadline.textContent = `Due ${formattedDate}`;
-    return deadline;
-  }
+  deadline.className = "list-deadline";
 
   const today = new Date();
   const daysRemaining = calendarDayNumber(year, month, day)
@@ -155,6 +155,11 @@ function render() {
 
   document.querySelector("#list-kind").textContent = kindLabels[list.kind];
   document.querySelector("#list-title").textContent = list.name;
+  const mainDeadline = document.querySelector("#list-deadline");
+  const deadline = createDeadline(list.dueDate);
+  mainDeadline.replaceChildren();
+  mainDeadline.hidden = !deadline;
+  if (deadline) mainDeadline.append(deadline);
   const remaining = list.items.filter((item) => !item.completed).length;
   document.querySelector("#list-summary").textContent =
     `${remaining} ${remaining === 1 ? "item" : "items"} left · ${list.items.length} total`;
@@ -274,9 +279,11 @@ document.querySelector("#new-list-form").addEventListener("submit", async (event
       body: JSON.stringify({
         name: nameInput.value,
         kind: document.querySelector("#new-list-kind").value,
+        dueDate: document.querySelector("#new-list-due").value || null,
       }),
     });
     nameInput.value = "";
+    document.querySelector("#new-list-due").value = "";
     await loadLists();
     activeListId = lists[lists.length - 1]?.id ?? activeListId;
     render();
@@ -290,14 +297,12 @@ document.querySelector("#new-item-form").addEventListener("submit", async (event
   const list = lists.find((entry) => entry.id === activeListId);
   if (!list) return;
   const input = document.querySelector("#new-item-text");
-  const dueDateInput = document.querySelector("#new-item-due");
   try {
     await api(`/api/lists/${list.id}/items`, {
       method: "POST",
-      body: JSON.stringify({ text: input.value, dueDate: dueDateInput.value || null }),
+      body: JSON.stringify({ text: input.value }),
     });
     input.value = "";
-    dueDateInput.value = "";
     await loadLists();
     input.focus();
   } catch (error) {
