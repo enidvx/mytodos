@@ -38,6 +38,8 @@ import java.util.Locale;
 public final class MainActivity extends Activity {
     private static final String PREFERENCES = "mytodos";
     private static final String SERVER_URL_KEY = "server_url";
+    private static final String SERVER_CHANGE_SCHEME = "mytodos";
+    private static final String SERVER_CHANGE_HOST = "change-server";
     private static final int BACKGROUND = Color.rgb(21, 28, 24);
     private static final int SURFACE = Color.rgb(30, 41, 35);
     private static final int TEXT = Color.rgb(228, 235, 230);
@@ -98,6 +100,7 @@ public final class MainActivity extends Activity {
         address.setHint("https://todos.example.com");
         address.setTextColor(TEXT);
         address.setHintTextColor(MUTED);
+        address.setText(serverUrl == null ? "" : serverUrl);
         address.setSelectAllOnFocus(true);
         address.setPadding(dp(14), 0, dp(14), 0);
         address.setBackground(rounded(SURFACE, dp(10)));
@@ -144,6 +147,19 @@ public final class MainActivity extends Activity {
             return false;
         });
 
+        if (serverUrl != null) {
+            Button backToSignIn = new Button(this);
+            backToSignIn.setText("Back to sign in");
+            backToSignIn.setTextColor(TEXT);
+            backToSignIn.setBackgroundTintList(
+                android.content.res.ColorStateList.valueOf(SURFACE)
+            );
+            LinearLayout.LayoutParams backParams = matchWrap();
+            backParams.topMargin = dp(8);
+            page.addView(backToSignIn, backParams);
+            backToSignIn.setOnClickListener(view -> showWebApp());
+        }
+
         TextView privacy = new TextView(this);
         privacy.setText("The app only connects to the HTTPS server you enter. Use a trusted TLS certificate; self-signed certificates are not accepted.");
         privacy.setTextColor(MUTED);
@@ -172,6 +188,7 @@ public final class MainActivity extends Activity {
         webView = new WebView(this);
         webView.setBackgroundColor(BACKGROUND);
         WebSettings settings = webView.getSettings();
+        settings.setUserAgentString(settings.getUserAgentString() + " MyTodosAndroidApp");
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
@@ -185,13 +202,13 @@ public final class MainActivity extends Activity {
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return !isSameHttpsOrigin(request.getUrl());
+                return handleNavigation(request.getUrl());
             }
 
             @Override
             @SuppressWarnings("deprecation")
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                return !isSameHttpsOrigin(Uri.parse(url));
+                return handleNavigation(Uri.parse(url));
             }
 
             @Override
@@ -219,6 +236,21 @@ public final class MainActivity extends Activity {
                 }
             }
         });
+    }
+
+    private boolean handleNavigation(Uri uri) {
+        if (uri != null
+            && SERVER_CHANGE_SCHEME.equalsIgnoreCase(uri.getScheme())
+            && SERVER_CHANGE_HOST.equalsIgnoreCase(uri.getHost())
+            && uri.getPort() == -1
+            && TextUtils.isEmpty(uri.getPath())
+            && uri.getQuery() == null
+            && uri.getFragment() == null
+            && uri.getEncodedUserInfo() == null) {
+            showServerForm("");
+            return true;
+        }
+        return !isSameHttpsOrigin(uri);
     }
 
     private boolean isSameHttpsOrigin(Uri uri) {

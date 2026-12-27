@@ -127,7 +127,7 @@ For HTTPS Nginx examples serving MyTodos either at `/` or under `/mytodos`, see 
 
 ## Android app
 
-The Android app is a small WebView wrapper around the existing responsive website. On first launch, enter the server's HTTPS URL; it is saved on the device, and the existing MyTodos sign-in and list features are displayed. The URL must be reachable from the phone or tablet and use a trusted HTTPS certificate. `localhost` refers to the Android device, not the server.
+The Android app is a small WebView wrapper around the existing responsive website. On first launch, enter the server's HTTPS URL; it is saved on the device, and the existing MyTodos sign-in and list features are displayed. The Android sign-in screen also has a **Change server URL** link for switching servers after signing out. The URL must be reachable from the phone or tablet and use a trusted HTTPS certificate. `localhost` refers to the Android device, not the server.
 
 Build and copy a debug-signed installer to `android/dist/MyTodos.apk`:
 

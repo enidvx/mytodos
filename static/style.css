@@ -204,6 +204,8 @@ input:focus, select:focus { border-color: var(--focus-border); box-shadow: 0 0 0
 .login-card label { margin-top: 5px; font-size: 12px; font-weight: 700; }
 .login-card .error { margin: 0; }
 .login-card .button { margin-top: 3px; height: 43px; }
+.change-server-link { display: block; margin-top: 18px; color: var(--muted); font-size: 13px; text-align: center; text-decoration: none; }
+.change-server-link:hover, .change-server-link:focus-visible { color: var(--ink); text-decoration: underline; }
 
 @media (max-width: 720px) {
   :root { --topbar-safe-space: 80px; }

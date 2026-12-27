@@ -16,6 +16,9 @@ const basePath = document.documentElement.dataset.basePath || "";
 if (/Android/i.test(navigator.userAgent)) {
   document.documentElement.classList.add("android-device");
 }
+if (navigator.userAgent.includes("MyTodosAndroidApp")) {
+  document.querySelector("#change-server-link").hidden = false;
+}
 
 const kindLabels = { grocery: "Groceries", chores: "Chores", todo: "To-do" };
 let lists = [];
