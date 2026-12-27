@@ -1,0 +1,155 @@
+import http.client
+import json
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+from server import database, hash_password, initialize_database, make_server
+
+
+class AppTestCase(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.db_path = Path(self.temp_dir.name) / "test.sqlite3"
+        initialize_database(self.db_path)
+        with database(self.db_path) as conn:
+            conn.execute("INSERT INTO households(name) VALUES (?)", ("Home",))
+            conn.execute(
+                "INSERT INTO users(household_id, username, password_hash) "
+                "VALUES (1, ?, ?)",
+                ("alice", hash_password("correct horse battery staple")),
+            )
+            conn.execute(
+                "INSERT INTO users(household_id, username, password_hash) "
+                "VALUES (1, ?, ?)",
+                ("carol", hash_password("family member password")),
+            )
+            conn.execute("INSERT INTO households(name) VALUES (?)", ("Other Home",))
+            conn.execute(
+                "INSERT INTO users(household_id, username, password_hash) "
+                "VALUES (2, ?, ?)",
+                ("bob", hash_password("another correct password")),
+            )
+        self.server = make_server("127.0.0.1", 0, self.db_path)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.port = self.server.server_address[1]
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=2)
+        self.temp_dir.cleanup()
+
+    def request(self, method, path, body=None, cookie=None):
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=3)
+        headers = {}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        if cookie:
+            headers["Cookie"] = cookie
+        connection.request(
+            method,
+            path,
+            body=json.dumps(body) if body is not None else None,
+            headers=headers,
+        )
+        response = connection.getresponse()
+        payload = response.read()
+        result = json.loads(payload) if response.getheader("Content-Type", "").startswith(
+            "application/json"
+        ) else payload
+        response_headers = dict(response.getheaders())
+        connection.close()
+        return response.status, result, response_headers
+
+    def login(self, username, password):
+        status, _, headers = self.request(
+            "POST", "/api/login", {"username": username, "password": password}
+        )
+        self.assertEqual(status, 200)
+        return headers["Set-Cookie"].split(";", 1)[0]
+
+    def test_login_and_shared_list_item_lifecycle(self):
+        alice = self.login("alice", "correct horse battery staple")
+        status, me, _ = self.request("GET", "/api/me", cookie=alice)
+        self.assertEqual(status, 200)
+        self.assertEqual(me, {"username": "alice", "household": "Home"})
+
+        status, created, _ = self.request(
+            "POST", "/api/lists", {"name": "Groceries", "kind": "grocery"}, alice
+        )
+        self.assertEqual(status, 201)
+        list_id = created["id"]
+        status, created_item, _ = self.request(
+            "POST", f"/api/lists/{list_id}/items", {"text": "Apples"}, alice
+        )
+        self.assertEqual(status, 201)
+        item_id = created_item["id"]
+
+        status, lists, _ = self.request("GET", "/api/lists", cookie=alice)
+        self.assertEqual(status, 200)
+        self.assertEqual(lists[0]["items"], [{"id": item_id, "text": "Apples", "completed": False}])
+
+        bob = self.login("bob", "another correct password")
+        status, other_lists, _ = self.request("GET", "/api/lists", cookie=bob)
+        self.assertEqual(status, 200)
+        self.assertEqual(other_lists, [])
+        status, _, _ = self.request(
+            "PATCH", f"/api/items/{item_id}", {"completed": True}, bob
+        )
+        self.assertEqual(status, 404)
+
+        status, _, _ = self.request(
+            "PATCH", f"/api/items/{item_id}", {"completed": True}, alice
+        )
+        self.assertEqual(status, 200)
+        status, _, _ = self.request("DELETE", f"/api/items/{item_id}", cookie=alice)
+        self.assertEqual(status, 200)
+        status, _, _ = self.request("DELETE", f"/api/lists/{list_id}", cookie=alice)
+        self.assertEqual(status, 200)
+
+    def test_invalid_credentials_and_unauthenticated_api(self):
+        status, _, _ = self.request(
+            "POST", "/api/login", {"username": "alice", "password": "wrong"}
+        )
+        self.assertEqual(status, 401)
+        status, _, _ = self.request("GET", "/api/lists")
+        self.assertEqual(status, 401)
+
+    def test_rejects_invalid_list_and_item_values(self):
+        alice = self.login("alice", "correct horse battery staple")
+        status, _, _ = self.request(
+            "POST", "/api/lists", {"name": "   ", "kind": "grocery"}, alice
+        )
+        self.assertEqual(status, 400)
+        status, _, _ = self.request(
+            "POST", "/api/lists", {"name": "Groceries", "kind": "unknown"}, alice
+        )
+        self.assertEqual(status, 400)
+
+    def test_other_household_member_receives_live_refresh(self):
+        alice = self.login("alice", "correct horse battery staple")
+        carol = self.login("carol", "family member password")
+
+        event_connection = http.client.HTTPConnection(
+            "127.0.0.1", self.port, timeout=3
+        )
+        event_connection.request(
+            "GET", "/api/events", headers={"Cookie": carol}
+        )
+        event_response = event_connection.getresponse()
+        self.assertEqual(event_response.status, 200)
+        self.assertEqual(event_response.readline(), b": connected\n")
+        self.assertEqual(event_response.readline(), b"\n")
+
+        self.request("POST", "/api/lists", {"name": "Shared", "kind": "todo"}, alice)
+        self.assertEqual(event_response.readline(), b"event: refresh\n")
+        self.assertEqual(event_response.readline(), b"data: {}\n")
+        self.assertEqual(event_response.readline(), b"\n")
+        event_connection.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

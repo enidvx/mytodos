@@ -1,0 +1,262 @@
+const loginView = document.querySelector("#login-view");
+const appView = document.querySelector("#app-view");
+const loginForm = document.querySelector("#login-form");
+const loginError = document.querySelector("#login-error");
+const listNav = document.querySelector("#list-nav");
+const listCount = document.querySelector("#list-count");
+const listContent = document.querySelector("#list-content");
+const emptyState = document.querySelector("#empty-state");
+const itemList = document.querySelector("#item-list");
+const toast = document.querySelector("#toast");
+
+const kindLabels = { grocery: "Groceries", chores: "Chores", todo: "To-do" };
+let lists = [];
+let activeListId = null;
+let eventSource = null;
+let toastTimer;
+
+async function api(path, options = {}) {
+  const response = await fetch(path, {
+    ...options,
+    headers: {
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...options.headers,
+    },
+  });
+  const data = response.status === 204 ? null : await response.json();
+  if (response.status === 401 && path !== "/api/login") {
+    showLogin();
+    throw new Error("Your session has expired. Please sign in again.");
+  }
+  if (!response.ok) throw new Error(data?.error || "Something went wrong.");
+  return data;
+}
+
+function showToast(message) {
+  toast.textContent = message;
+  toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toast.hidden = true; }, 3200);
+}
+
+function showLogin() {
+  eventSource?.close();
+  eventSource = null;
+  appView.hidden = true;
+  loginView.hidden = false;
+}
+
+async function loadLists() {
+  lists = await api("/api/lists");
+  if (!lists.some((list) => list.id === activeListId)) {
+    activeListId = lists[0]?.id ?? null;
+  }
+  render();
+}
+
+function createListButton(list) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = `list-link${list.id === activeListId ? " active" : ""}`;
+  button.setAttribute("aria-current", list.id === activeListId ? "page" : "false");
+
+  const icon = document.createElement("span");
+  icon.className = `list-icon ${list.kind}`;
+  icon.setAttribute("aria-hidden", "true");
+  icon.textContent = list.kind === "grocery" ? "G" : list.kind === "chores" ? "C" : "T";
+
+  const name = document.createElement("span");
+  name.className = "list-link-name";
+  name.textContent = list.name;
+
+  const remaining = document.createElement("span");
+  remaining.className = "list-link-count";
+  remaining.textContent = String(list.items.filter((item) => !item.completed).length);
+
+  button.append(icon, name, remaining);
+  button.addEventListener("click", () => {
+    activeListId = list.id;
+    render();
+  });
+  return button;
+}
+
+function render() {
+  listCount.textContent = String(lists.length);
+  listNav.replaceChildren(...lists.map(createListButton));
+  const list = lists.find((entry) => entry.id === activeListId);
+  listContent.hidden = !list;
+  emptyState.hidden = Boolean(list);
+  if (!list) return;
+
+  document.querySelector("#list-kind").textContent = kindLabels[list.kind];
+  document.querySelector("#list-title").textContent = list.name;
+  const remaining = list.items.filter((item) => !item.completed).length;
+  document.querySelector("#list-summary").textContent =
+    `${remaining} ${remaining === 1 ? "item" : "items"} left · ${list.items.length} total`;
+
+  itemList.replaceChildren();
+  if (list.items.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "item-empty";
+    empty.textContent = "Nothing here yet. Add the first item above.";
+    itemList.append(empty);
+    return;
+  }
+
+  for (const item of list.items) {
+    const row = document.createElement("div");
+    row.className = `item-row${item.completed ? " completed" : ""}`;
+
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+    checkbox.checked = item.completed;
+    checkbox.setAttribute("aria-label", `Mark ${item.text} ${item.completed ? "incomplete" : "complete"}`);
+    checkbox.addEventListener("change", async () => {
+      try {
+        await api(`/api/items/${item.id}`, {
+          method: "PATCH",
+          body: JSON.stringify({ completed: checkbox.checked }),
+        });
+        await loadLists();
+      } catch (error) {
+        showToast(error.message);
+      }
+    });
+
+    const text = document.createElement("span");
+    text.className = "item-text";
+    text.textContent = item.text;
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "remove-item";
+    remove.setAttribute("aria-label", `Remove ${item.text}`);
+    remove.textContent = "×";
+    remove.addEventListener("click", async () => {
+      try {
+        await api(`/api/items/${item.id}`, { method: "DELETE" });
+        await loadLists();
+      } catch (error) {
+        showToast(error.message);
+      }
+    });
+
+    row.append(checkbox, text, remove);
+    itemList.append(row);
+  }
+}
+
+async function startApp() {
+  const user = await api("/api/me");
+  document.querySelector("#household-name").textContent = user.household;
+  document.querySelector("#username-label").textContent = user.username;
+  loginView.hidden = true;
+  appView.hidden = false;
+  await loadLists();
+  eventSource?.close();
+  eventSource = new EventSource("/api/events");
+  eventSource.addEventListener("refresh", () => {
+    loadLists().catch((error) => showToast(error.message));
+  });
+}
+
+loginForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  loginError.textContent = "";
+  const form = new FormData(loginForm);
+  try {
+    await api("/api/login", {
+      method: "POST",
+      body: JSON.stringify({
+        username: form.get("username"),
+        password: form.get("password"),
+      }),
+    });
+    loginForm.reset();
+    await startApp();
+  } catch (error) {
+    loginError.textContent = error.message;
+  }
+});
+
+document.querySelector("#logout-button").addEventListener("click", async () => {
+  try {
+    await api("/api/logout", { method: "POST", body: "{}" });
+    showLogin();
+  } catch (error) {
+    showToast(error.message);
+  }
+});
+
+document.querySelector("#new-list-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const nameInput = document.querySelector("#new-list-name");
+  const errorLabel = document.querySelector("#sidebar-error");
+  errorLabel.textContent = "";
+  try {
+    await api("/api/lists", {
+      method: "POST",
+      body: JSON.stringify({
+        name: nameInput.value,
+        kind: document.querySelector("#new-list-kind").value,
+      }),
+    });
+    nameInput.value = "";
+    await loadLists();
+    activeListId = lists[lists.length - 1]?.id ?? activeListId;
+    render();
+  } catch (error) {
+    errorLabel.textContent = error.message;
+  }
+});
+
+document.querySelector("#new-item-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const list = lists.find((entry) => entry.id === activeListId);
+  if (!list) return;
+  const input = document.querySelector("#new-item-text");
+  try {
+    await api(`/api/lists/${list.id}/items`, {
+      method: "POST",
+      body: JSON.stringify({ text: input.value }),
+    });
+    input.value = "";
+    await loadLists();
+    input.focus();
+  } catch (error) {
+    showToast(error.message);
+  }
+});
+
+document.querySelector("#rename-list-button").addEventListener("click", async () => {
+  const list = lists.find((entry) => entry.id === activeListId);
+  if (!list) return;
+  const name = window.prompt("Rename this list", list.name);
+  if (name === null || !name.trim()) return;
+  try {
+    await api(`/api/lists/${list.id}`, {
+      method: "PATCH",
+      body: JSON.stringify({ name }),
+    });
+    await loadLists();
+  } catch (error) {
+    showToast(error.message);
+  }
+});
+
+document.querySelector("#delete-list-button").addEventListener("click", async () => {
+  const list = lists.find((entry) => entry.id === activeListId);
+  if (!list || !window.confirm(`Delete "${list.name}" and all its items?`)) return;
+  try {
+    await api(`/api/lists/${list.id}`, { method: "DELETE" });
+    await loadLists();
+  } catch (error) {
+    showToast(error.message);
+  }
+});
+
+startApp().catch((error) => {
+  if (!error.message.includes("Sign in")) showToast(error.message);
+  showLogin();
+});

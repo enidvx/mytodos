@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f7f4">
+  <title>MyTodos</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main id="login-view" class="login-view" hidden>
+    <section class="login-card">
+      <div class="brand-mark" aria-hidden="true">M</div>
+      <p class="eyebrow">A little help around home</p>
+      <h1>MyTodos</h1>
+      <p class="muted">Sign in to see your household lists.</p>
+      <form id="login-form">
+        <label for="username">Username</label>
+        <input id="username" name="username" autocomplete="username" required>
+        <label for="password">Password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+        <p id="login-error" class="error" role="alert"></p>
+        <button class="button primary full-width" type="submit">Sign in</button>
+      </form>
+    </section>
+  </main>
+
+  <div id="app-view" class="app-shell" hidden>
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="MyTodos home">
+        <span class="brand-mark" aria-hidden="true">M</span>
+        <span>mytodos</span>
+      </a>
+      <div class="account">
+        <div class="account-copy">
+          <strong id="household-name"></strong>
+          <span id="username-label"></span>
+        </div>
+        <button id="logout-button" class="button quiet" type="button">Sign out</button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <aside class="sidebar">
+        <div class="sidebar-heading">
+          <div>
+            <p class="eyebrow">Your household</p>
+            <h1>Lists</h1>
+          </div>
+          <span id="list-count" class="count-badge">0</span>
+        </div>
+        <nav id="list-nav" class="list-nav" aria-label="Household lists"></nav>
+        <form id="new-list-form" class="new-list-form">
+          <label for="new-list-name">Create a list</label>
+          <input id="new-list-name" maxlength="80" placeholder="e.g. Weekend plans" required>
+          <select id="new-list-kind" aria-label="List type">
+            <option value="grocery">Groceries</option>
+            <option value="chores">Chores</option>
+            <option value="todo">To-do</option>
+          </select>
+          <button class="button primary full-width" type="submit">Add list</button>
+        </form>
+        <p id="sidebar-error" class="error" role="alert"></p>
+      </aside>
+
+      <section class="list-panel" aria-live="polite">
+        <div id="empty-state" class="empty-state" hidden>
+          <div class="empty-illustration" aria-hidden="true">✓</div>
+          <p class="eyebrow">A fresh start</p>
+          <h2>Make room for what's next.</h2>
+          <p class="muted">Create a list and everyone in your household can keep it up to date.</p>
+        </div>
+        <div id="list-content" hidden>
+          <div class="list-heading">
+            <div>
+              <span id="list-kind" class="kind-label"></span>
+              <h2 id="list-title"></h2>
+              <p id="list-summary" class="muted"></p>
+            </div>
+            <div class="list-actions">
+              <button id="rename-list-button" class="button quiet" type="button">Rename</button>
+              <button id="delete-list-button" class="button danger-quiet" type="button">Delete list</button>
+            </div>
+          </div>
+          <form id="new-item-form" class="new-item-form">
+            <span class="plus-mark" aria-hidden="true">+</span>
+            <input id="new-item-text" maxlength="300" placeholder="Add an item..." aria-label="New list item" required>
+            <button class="button primary" type="submit">Add item</button>
+          </form>
+          <div id="item-list" class="item-list"></div>
+        </div>
+      </section>
+    </div>
+    <div id="toast" class="toast" role="status" hidden></div>
+  </div>
+</body>
+</html>
