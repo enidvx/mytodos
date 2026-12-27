@@ -177,6 +177,10 @@ input:focus, select:focus { border-color: var(--focus-border); box-shadow: 0 0 0
 .item-list { margin-top: 16px; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
 .item-row { display: flex; align-items: center; gap: 13px; min-height: 57px; padding: 8px 14px; border-bottom: 1px solid var(--row-line); }
 .item-row:last-child { border-bottom: 0; }
+.item-row.dragging { position: relative; z-index: 1; background: var(--paper); box-shadow: 0 4px 18px #00000024; opacity: .92; }
+.item-drag-handle { flex: 0 0 32px; width: 32px; height: 36px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 17px; cursor: grab; touch-action: none; user-select: none; }
+.item-drag-handle:hover, .item-drag-handle:focus-visible { background: var(--canvas); color: var(--ink); }
+.item-drag-handle:active { cursor: grabbing; }
 .item-main { display: flex; align-items: center; flex: 1; gap: 13px; min-width: 0; cursor: pointer; }
 .item-main input { flex: 0 0 17px; width: 17px; height: 17px; margin: 0; accent-color: var(--green); cursor: pointer; }
 .item-copy { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; }

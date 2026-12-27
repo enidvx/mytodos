@@ -46,7 +46,7 @@ python3 cli.py --db /srv/mytodos.sqlite3 set-password alice
 
 ## Use
 
-Sign in with a provisioned username and password. Create grocery, chore, or to-do lists, add items, check them off by selecting the checkbox or item text, and remove items or lists. Lists can have an optional deadline; upcoming dates within 14 days are highlighted in yellow, while overdue dates are shown in red with how long they are overdue. Other signed-in members of the same household see changes immediately. Household data is isolated from other households.
+Sign in with a provisioned username and password. Create grocery, chore, or to-do lists, add items, check them off by selecting the checkbox or item text, and remove items or lists. Drag the grip beside an item to change its order (or focus it and use the up/down arrow keys); the order is saved and shared with household members. Lists can have an optional deadline; upcoming dates within 14 days are highlighted in yellow, while overdue dates are shown in red with how long they are overdue. Other signed-in members of the same household see changes immediately. Household data is isolated from other households.
 
 The app opens in dark mode. Use the toggle in the top-right corner to switch to light mode; your choice is remembered in that browser.
 
@@ -121,7 +121,7 @@ View service and request logs with `sudo journalctl -u mytodos -f`. Successful l
 sudo tail -f /var/log/mytodos/mytodos.log
 ```
 
-Audit records identify the actor and household and include list/item IDs and changed fields. Passwords and list/item text are not logged. `LogsDirectory` creates `/var/log/mytodos` for the service account. For manual runs, set `MYTODOS_LOG_FILE` to a writable location if the default path is not writable.
+Audit records identify the actor and household and include list/item IDs and changed fields, including item reordering. Passwords and list/item text are not logged. `LogsDirectory` creates `/var/log/mytodos` for the service account. For manual runs, set `MYTODOS_LOG_FILE` to a writable location if the default path is not writable.
 
 For HTTPS Nginx examples serving MyTodos either at `/` or under `/mytodos`, see [docs/nginx.md](./docs/nginx.md). The subpath option also requires setting `MYTODOS_BASE_PATH=/mytodos` in the service environment.
 

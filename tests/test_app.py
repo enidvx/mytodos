@@ -124,6 +124,62 @@ class AppTestCase(unittest.TestCase):
         status, _, _ = self.request("DELETE", f"/api/lists/{list_id}", cookie=alice)
         self.assertEqual(status, 200)
 
+    def test_item_order_is_persistent_and_validated(self):
+        alice = self.login("alice", "correct horse battery staple")
+        status, created_list, _ = self.request(
+            "POST", "/api/lists", {"name": "Groceries", "kind": "grocery"}, alice
+        )
+        list_id = created_list["id"]
+        item_ids = []
+        for text in ("Apples", "Bread", "Milk"):
+            status, created_item, _ = self.request(
+                "POST", f"/api/lists/{list_id}/items", {"text": text}, alice
+            )
+            self.assertEqual(status, 201)
+            item_ids.append(created_item["id"])
+
+        new_order = [item_ids[2], item_ids[0], item_ids[1]]
+        status, _, _ = self.request(
+            "PATCH",
+            f"/api/lists/{list_id}/items/order",
+            {"itemIds": new_order},
+            alice,
+        )
+        self.assertEqual(status, 200)
+        status, lists, _ = self.request("GET", "/api/lists", cookie=alice)
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            [item["id"] for item in lists[0]["items"]],
+            new_order,
+        )
+
+        status, _, _ = self.request(
+            "POST", f"/api/lists/{list_id}/items", {"text": "Tea"}, alice
+        )
+        self.assertEqual(status, 201)
+        status, lists, _ = self.request("GET", "/api/lists", cookie=alice)
+        self.assertEqual(
+            [item["text"] for item in lists[0]["items"]],
+            ["Milk", "Apples", "Bread", "Tea"],
+        )
+
+        for invalid_order in ([item_ids[0]], [item_ids[0], item_ids[0], item_ids[1]]):
+            status, _, _ = self.request(
+                "PATCH",
+                f"/api/lists/{list_id}/items/order",
+                {"itemIds": invalid_order},
+                alice,
+            )
+            self.assertEqual(status, 400)
+        bob = self.login("bob", "another correct password")
+        status, _, _ = self.request(
+            "PATCH",
+            f"/api/lists/{list_id}/items/order",
+            {"itemIds": new_order + [lists[0]["items"][-1]["id"]]},
+            bob,
+        )
+        self.assertEqual(status, 404)
+
     def test_successful_list_and_item_changes_are_audited_without_content(self):
         log_path = Path(self.temp_dir.name) / "logs" / "mytodos.log"
         logger = configure_audit_logging(log_path)
@@ -155,6 +211,18 @@ class AppTestCase(unittest.TestCase):
             alice,
         )
         item_id = created_item["id"]
+        _, second_item, _ = self.request(
+            "POST",
+            f"/api/lists/{list_id}/items",
+            {"text": "Another private item"},
+            alice,
+        )
+        self.request(
+            "PATCH",
+            f"/api/lists/{list_id}/items/order",
+            {"itemIds": [second_item["id"], item_id]},
+            alice,
+        )
         self.request(
             "PATCH",
             f"/api/items/{item_id}",
@@ -162,6 +230,7 @@ class AppTestCase(unittest.TestCase):
             alice,
         )
         self.request("DELETE", f"/api/items/{item_id}", cookie=alice)
+        self.request("DELETE", f"/api/items/{second_item['id']}", cookie=alice)
         self.request("DELETE", f"/api/lists/{list_id}", cookie=alice)
 
         records = [
@@ -174,7 +243,10 @@ class AppTestCase(unittest.TestCase):
                 "list.created",
                 "list.renamed",
                 "item.created",
+                "item.created",
+                "items.reordered",
                 "item.updated",
+                "item.deleted",
                 "item.deleted",
                 "list.deleted",
             ],
@@ -189,6 +261,7 @@ class AppTestCase(unittest.TestCase):
             "Private list title",
             "Renamed private list",
             "Private item text",
+            "Another private item",
             "Updated private text",
         ):
             self.assertNotIn(private_value, log_text)
@@ -326,20 +399,30 @@ class AppTestCase(unittest.TestCase):
                 INSERT INTO households VALUES (1, 'Home');
                 INSERT INTO lists VALUES (1, 1, 'Groceries', 'grocery', 1);
                 INSERT INTO items VALUES (1, 1, 'Apples', 0, '2040-02-29', 1);
+                INSERT INTO items VALUES (2, 1, 'Bread', 0, NULL, 2);
                 """
             )
 
         initialize_database(legacy_path)
         with database(legacy_path) as conn:
             list_columns = {row["name"] for row in conn.execute("PRAGMA table_info(lists)")}
+            item_columns = {row["name"] for row in conn.execute("PRAGMA table_info(items)")}
             row = conn.execute(
                 "SELECT lists.due_date, items.text, items.due_date AS old_item_date "
                 "FROM lists JOIN items ON items.list_id = lists.id WHERE lists.id = 1"
             ).fetchone()
+            ordered_items = conn.execute(
+                "SELECT text, sort_order FROM items ORDER BY sort_order"
+            ).fetchall()
         self.assertIn("due_date", list_columns)
+        self.assertIn("sort_order", item_columns)
         self.assertIsNone(row["due_date"])
         self.assertEqual(row["text"], "Apples")
         self.assertEqual(row["old_item_date"], "2040-02-29")
+        self.assertEqual(
+            [(item["text"], item["sort_order"]) for item in ordered_items],
+            [("Apples", 0), ("Bread", 1)],
+        )
 
     def test_other_household_member_receives_live_refresh(self):
         alice = self.login("alice", "correct horse battery staple")

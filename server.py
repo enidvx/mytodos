@@ -146,6 +146,7 @@ def initialize_database(path=None):
                 list_id INTEGER NOT NULL REFERENCES lists(id) ON DELETE CASCADE,
                 text TEXT NOT NULL,
                 completed INTEGER NOT NULL DEFAULT 0 CHECK (completed IN (0, 1)),
+                sort_order INTEGER NOT NULL DEFAULT 0,
                 created_at INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS lists_household_idx ON lists(household_id);
@@ -158,6 +159,30 @@ def initialize_database(path=None):
         }
         if "due_date" not in list_columns:
             conn.execute("ALTER TABLE lists ADD COLUMN due_date TEXT")
+        item_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(items)")
+        }
+        if "sort_order" not in item_columns:
+            conn.execute(
+                "ALTER TABLE items ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0"
+            )
+            rows = conn.execute(
+                "SELECT id, list_id FROM items ORDER BY list_id, created_at, id"
+            ).fetchall()
+            positions = {}
+            updates = []
+            for row in rows:
+                position = positions.get(row["list_id"], 0)
+                updates.append((position, row["id"]))
+                positions[row["list_id"]] = position + 1
+            conn.executemany(
+                "UPDATE items SET sort_order = ? WHERE id = ?",
+                updates,
+            )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS items_list_order_idx "
+            "ON items(list_id, sort_order, created_at, id)"
+        )
     return path
 
 
@@ -393,9 +418,12 @@ class HouseholdHandler(BaseHTTPRequestHandler):
         user = self._require_user()
         if user is None:
             return
+        reorder_match = re.fullmatch(r"/api/lists/(\d+)/items/order", path)
         list_match = re.fullmatch(r"/api/lists/(\d+)", path)
         item_match = re.fullmatch(r"/api/items/(\d+)", path)
-        if list_match:
+        if reorder_match:
+            self._reorder_items(user, int(reorder_match.group(1)))
+        elif list_match:
             self._update_list(user, int(list_match.group(1)))
         elif item_match:
             self._update_item(user, int(item_match.group(1)))
@@ -493,7 +521,8 @@ class HouseholdHandler(BaseHTTPRequestHandler):
                 FROM lists
                 LEFT JOIN items ON items.list_id = lists.id
                 WHERE lists.household_id = ?
-                ORDER BY lists.created_at, lists.id, items.created_at, items.id
+                ORDER BY lists.created_at, lists.id,
+                         items.sort_order, items.created_at, items.id
                 """,
                 (household_id,),
             ).fetchall()
@@ -608,6 +637,7 @@ class HouseholdHandler(BaseHTTPRequestHandler):
             self._json(HTTPStatus.BAD_REQUEST, {"error": "Item must be 1-300 characters"})
             return
         with database(self.db_path) as conn:
+            conn.execute("BEGIN IMMEDIATE")
             belongs = conn.execute(
                 "SELECT 1 FROM lists WHERE id = ? AND household_id = ?",
                 (list_id, user["household_id"]),
@@ -615,9 +645,15 @@ class HouseholdHandler(BaseHTTPRequestHandler):
             if belongs is None:
                 self._json(HTTPStatus.NOT_FOUND, {"error": "List not found"})
                 return
+            next_order = conn.execute(
+                "SELECT COALESCE(MAX(sort_order), -1) + 1 "
+                "FROM items WHERE list_id = ?",
+                (list_id,),
+            ).fetchone()[0]
             cursor = conn.execute(
-                "INSERT INTO items(list_id, text, created_at) VALUES (?, ?, ?)",
-                (list_id, text.strip(), int(time.time())),
+                "INSERT INTO items(list_id, text, sort_order, created_at) "
+                "VALUES (?, ?, ?, ?)",
+                (list_id, text.strip(), next_order, int(time.time())),
             )
             item_id = cursor.lastrowid
         log_audit_event(
@@ -628,6 +664,61 @@ class HouseholdHandler(BaseHTTPRequestHandler):
         )
         self.event_hub.publish(user["household_id"])
         self._json(HTTPStatus.CREATED, {"id": item_id})
+
+    def _reorder_items(self, user, list_id):
+        try:
+            data = self._body()
+        except ValueError as error:
+            self._json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
+            return
+        item_ids = data.get("itemIds")
+        if not isinstance(item_ids, list) or any(
+            type(item_id) is not int or item_id < 1 for item_id in item_ids
+        ):
+            self._json(HTTPStatus.BAD_REQUEST, {"error": "itemIds must be a list of item IDs"})
+            return
+
+        with database(self.db_path) as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            belongs = conn.execute(
+                "SELECT 1 FROM lists WHERE id = ? AND household_id = ?",
+                (list_id, user["household_id"]),
+            ).fetchone()
+            if belongs is None:
+                self._json(HTTPStatus.NOT_FOUND, {"error": "List not found"})
+                return
+            current_ids = [
+                row["id"]
+                for row in conn.execute(
+                    "SELECT id FROM items WHERE list_id = ? "
+                    "ORDER BY sort_order, created_at, id",
+                    (list_id,),
+                )
+            ]
+            if len(item_ids) != len(set(item_ids)) or set(item_ids) != set(current_ids):
+                self._json(
+                    HTTPStatus.BAD_REQUEST,
+                    {"error": "itemIds must contain every item in the list exactly once"},
+                )
+                return
+            changed = item_ids != current_ids
+            if changed:
+                conn.executemany(
+                    "UPDATE items SET sort_order = ? WHERE id = ? AND list_id = ?",
+                    (
+                        (position, item_id, list_id)
+                        for position, item_id in enumerate(item_ids)
+                    ),
+                )
+        if changed:
+            log_audit_event(
+                "items.reordered",
+                user,
+                list_id=list_id,
+                item_count=len(item_ids),
+            )
+            self.event_hub.publish(user["household_id"])
+        self._json(HTTPStatus.OK, {"ok": True})
 
     def _update_item(self, user, item_id):
         try:
