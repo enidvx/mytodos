@@ -54,6 +54,85 @@ Database queries bind user-provided values as parameters, and list content is re
 
 For access beyond the same machine, put the app behind an HTTPS reverse proxy, restrict access to trusted users, and set `MYTODOS_COOKIE_SECURE=1` in the server environment. The app itself is intentionally a small single-process service; SQLite provides persistence, while live notifications are shared between its web connections.
 
+## Run under systemd
+
+On a Linux server, install the app files in `/opt/mytodos` and create a service account:
+
+```sh
+sudo useradd --system --user-group --home-dir /nonexistent --shell /usr/sbin/nologin mytodos
+sudo install -d -o root -g root -m 0755 /opt/mytodos
+sudo cp server.py cli.py /opt/mytodos/
+sudo cp -a static /opt/mytodos/
+sudoedit /etc/systemd/system/mytodos.service
+```
+
+Put this unit in `/etc/systemd/system/mytodos.service`:
+
+```ini
+[Unit]
+Description=MyTodos household lists
+After=network.target
+
+[Service]
+Type=simple
+User=mytodos
+Group=mytodos
+WorkingDirectory=/opt/mytodos
+StateDirectory=mytodos
+Environment=MYTODOS_HOST=127.0.0.1
+Environment=MYTODOS_PORT=8000
+Environment=MYTODOS_DB=/var/lib/mytodos/mytodos.sqlite3
+Environment=MYTODOS_COOKIE_SECURE=1
+ExecStart=/usr/bin/python3 /opt/mytodos/server.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Load and start the service; systemd will start it on boot and restart it after failures:
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now mytodos
+sudo systemctl status mytodos
+```
+
+The service listens only on `127.0.0.1`; configure an HTTPS reverse proxy to reach it remotely. `StateDirectory` keeps the database in `/var/lib/mytodos`. Create users using the same database and the service account:
+
+```sh
+sudo -u mytodos python3 /opt/mytodos/cli.py --db /var/lib/mytodos/mytodos.sqlite3 create-household "The Smiths"
+sudo -u mytodos python3 /opt/mytodos/cli.py --db /var/lib/mytodos/mytodos.sqlite3 create-user alice --household "The Smiths"
+```
+
+View logs with `sudo journalctl -u mytodos -f`; restart manually with `sudo systemctl restart mytodos`.
+
+## Android app
+
+The Android app is a small WebView wrapper around the existing responsive website. On first launch, enter the server's HTTPS URL; it is saved on the device, and the existing MyTodos sign-in and list features are displayed. The URL must be reachable from the phone or tablet and use a trusted HTTPS certificate. `localhost` refers to the Android device, not the server.
+
+Build and copy a debug-signed installer to `android/dist/MyTodos.apk`:
+
+```sh
+cd android
+./gradlew copyDebugApk
+```
+
+On local machine, the downloaded Gradle and Android SDK are kept under `$HOME/temp/android-builds`. To build with that cached toolchain:
+
+```sh
+ANDROID_HOME=$HOME/temp/android-builds/android-sdk \
+ANDROID_SDK_ROOT=$HOME/temp/android-builds/android-sdk \
+$HOME/temp/android-builds/gradle/gradle-8.9/bin/gradle copyDebugApk
+```
+
+Install that APK on an Android device to try it. This debug build is for personal/testing installs, not Play Store publishing.
+
 ## Test
 
 ```sh
