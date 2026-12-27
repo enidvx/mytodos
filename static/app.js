@@ -10,6 +10,7 @@ const itemList = document.querySelector("#item-list");
 const toast = document.querySelector("#toast");
 const themeToggle = document.querySelector("#theme-toggle");
 const themeColor = document.querySelector('meta[name="theme-color"]');
+const basePath = document.documentElement.dataset.basePath || "";
 
 const kindLabels = { grocery: "Groceries", chores: "Chores", todo: "To-do" };
 let lists = [];
@@ -34,7 +35,7 @@ themeToggle.addEventListener("click", () => {
 });
 
 async function api(path, options = {}) {
-  const response = await fetch(path, {
+  const response = await fetch(`${basePath}${path}`, {
     ...options,
     headers: {
       ...(options.body ? { "Content-Type": "application/json" } : {}),
@@ -173,7 +174,7 @@ async function startApp() {
   appView.hidden = false;
   await loadLists();
   eventSource?.close();
-  eventSource = new EventSource("/api/events");
+  eventSource = new EventSource(`${basePath}/api/events`);
   eventSource.addEventListener("refresh", () => {
     loadLists().catch((error) => showToast(error.message));
   });

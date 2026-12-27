@@ -20,6 +20,19 @@ STATIC_DIR = ROOT / "static"
 SESSION_COOKIE = "mytodos_session"
 SESSION_LIFETIME = 14 * 24 * 60 * 60
 LIST_KINDS = {"grocery", "chores", "todo"}
+BASE_PATH_SEGMENT = re.compile(r"[A-Za-z0-9_-]+\Z")
+
+
+def normalize_base_path(value):
+    value = value.strip()
+    if value in ("", "/"):
+        return ""
+    if value.endswith("/"):
+        value = value[:-1]
+    segments = value[1:].split("/") if value.startswith("/") else []
+    if not segments or not all(BASE_PATH_SEGMENT.fullmatch(part) for part in segments):
+        raise ValueError("MYTODOS_BASE_PATH must be / or a URL path such as /mytodos")
+    return "/" + "/".join(segments)
 
 
 def database_path():
@@ -148,6 +161,28 @@ class HouseholdHandler(BaseHTTPRequestHandler):
     def event_hub(self):
         return self.server.event_hub
 
+    @property
+    def base_path(self):
+        return self.server.base_path
+
+    def _application_path(self):
+        path = urlsplit(self.path).path
+        if not self.base_path:
+            return path
+        if path == self.base_path:
+            return ""
+        if path.startswith(self.base_path + "/"):
+            return path[len(self.base_path):]
+        return None
+
+    def _redirect_to_base_slash(self):
+        self.send_response(HTTPStatus.PERMANENT_REDIRECT)
+        self.send_header("Location", self.base_path + "/")
+        self.send_header("Content-Length", "0")
+        self.send_header("Cache-Control", "no-store")
+        self._security_headers()
+        self.end_headers()
+
     def log_message(self, fmt, *args):
         print("%s - %s" % (self.address_string(), fmt % args))
 
@@ -233,7 +268,13 @@ class HouseholdHandler(BaseHTTPRequestHandler):
         return user
 
     def do_GET(self):
-        path = urlsplit(self.path).path
+        path = self._application_path()
+        if path is None:
+            self._json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
+            return
+        if path == "":
+            self._redirect_to_base_slash()
+            return
         if path.startswith("/api/"):
             user = self._require_user()
             if user is None:
@@ -258,7 +299,10 @@ class HouseholdHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self._require_same_origin():
             return
-        path = urlsplit(self.path).path
+        path = self._application_path()
+        if path is None or path == "":
+            self._json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
+            return
         if path == "/api/login":
             self._login()
             return
@@ -280,10 +324,13 @@ class HouseholdHandler(BaseHTTPRequestHandler):
     def do_PATCH(self):
         if not self._require_same_origin():
             return
+        path = self._application_path()
+        if path is None or path == "":
+            self._json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
+            return
         user = self._require_user()
         if user is None:
             return
-        path = urlsplit(self.path).path
         list_match = re.fullmatch(r"/api/lists/(\d+)", path)
         item_match = re.fullmatch(r"/api/items/(\d+)", path)
         if list_match:
@@ -296,10 +343,13 @@ class HouseholdHandler(BaseHTTPRequestHandler):
     def do_DELETE(self):
         if not self._require_same_origin():
             return
+        path = self._application_path()
+        if path is None or path == "":
+            self._json(HTTPStatus.NOT_FOUND, {"error": "Not found"})
+            return
         user = self._require_user()
         if user is None:
             return
-        path = urlsplit(self.path).path
         list_match = re.fullmatch(r"/api/lists/(\d+)", path)
         item_match = re.fullmatch(r"/api/items/(\d+)", path)
         if list_match:
@@ -338,12 +388,13 @@ class HouseholdHandler(BaseHTTPRequestHandler):
                 ),
             )
         secure = "; Secure" if os.environ.get("MYTODOS_COOKIE_SECURE") == "1" else ""
+        cookie_path = self.base_path + "/" if self.base_path else "/"
         self._json(
             HTTPStatus.OK,
             {"ok": True},
             {
                 "Set-Cookie": (
-                    f"{SESSION_COOKIE}={token}; HttpOnly; Path=/; SameSite=Lax; "
+                    f"{SESSION_COOKIE}={token}; HttpOnly; Path={cookie_path}; SameSite=Lax; "
                     f"Max-Age={SESSION_LIFETIME}{secure}"
                 )
             },
@@ -360,12 +411,13 @@ class HouseholdHandler(BaseHTTPRequestHandler):
             token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()
             with database(self.db_path) as conn:
                 conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
+        cookie_path = self.base_path + "/" if self.base_path else "/"
         self._json(
             HTTPStatus.OK,
             {"ok": True},
             {
                 "Set-Cookie": (
-                    f"{SESSION_COOKIE}=; HttpOnly; Path=/; SameSite=Lax; Max-Age=0"
+                    f"{SESSION_COOKIE}=; HttpOnly; Path={cookie_path}; SameSite=Lax; Max-Age=0"
                 )
             },
         )
@@ -582,6 +634,8 @@ class HouseholdHandler(BaseHTTPRequestHandler):
             else "text/css; charset=utf-8"
         )
         content = (STATIC_DIR / filename).read_bytes()
+        if filename == "index.html":
+            content = content.replace(b"__BASE_PATH__", self.base_path.encode("ascii"))
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(content)))
@@ -595,18 +649,21 @@ class HouseholdServer(ThreadingHTTPServer):
     allow_reuse_address = True
 
 
-def make_server(host="127.0.0.1", port=8000, path=None):
+def make_server(host="127.0.0.1", port=8000, path=None, base_path=""):
+    base_path = normalize_base_path(base_path)
     db_path = initialize_database(path)
     httpd = HouseholdServer((host, port), HouseholdHandler)
     httpd.db_path = db_path
     httpd.event_hub = EventHub()
+    httpd.base_path = base_path
     return httpd
 
 
 def main():
     host = os.environ.get("MYTODOS_HOST", "127.0.0.1")
     port = int(os.environ.get("MYTODOS_PORT", "8000"))
-    httpd = make_server(host, port)
+    base_path = os.environ.get("MYTODOS_BASE_PATH", "")
+    httpd = make_server(host, port, base_path=base_path)
     print(f"MyTodos listening on http://{host}:{port}")
     try:
         httpd.serve_forever()

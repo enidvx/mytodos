@@ -43,8 +43,10 @@ class AppTestCase(unittest.TestCase):
         self.thread.join(timeout=2)
         self.temp_dir.cleanup()
 
-    def request(self, method, path, body=None, cookie=None):
-        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=3)
+    def request(self, method, path, body=None, cookie=None, port=None):
+        connection = http.client.HTTPConnection(
+            "127.0.0.1", port or self.port, timeout=3
+        )
         headers = {}
         if body is not None:
             headers["Content-Type"] = "application/json"
@@ -193,6 +195,86 @@ class AppTestCase(unittest.TestCase):
         self.assertEqual(event_response.readline(), b"data: {}\n")
         self.assertEqual(event_response.readline(), b"\n")
         event_connection.close()
+
+    def test_base_path_routes_assets_api_and_scopes_session_cookie(self):
+        status, root_html, _ = self.request("GET", "/")
+        self.assertEqual(status, 200)
+        self.assertIn(b'data-base-path=""', root_html)
+        self.assertIn(b'href="/style.css"', root_html)
+
+        prefixed_server = make_server(
+            "127.0.0.1", 0, self.db_path, base_path="/mytodos"
+        )
+        prefixed_thread = threading.Thread(
+            target=prefixed_server.serve_forever, daemon=True
+        )
+        prefixed_thread.start()
+        prefixed_port = prefixed_server.server_address[1]
+        try:
+            status, _, headers = self.request(
+                "GET", "/mytodos", port=prefixed_port
+            )
+            self.assertEqual(status, 308)
+            self.assertEqual(headers["Location"], "/mytodos/")
+
+            status, html, _ = self.request(
+                "GET", "/mytodos/", port=prefixed_port
+            )
+            self.assertEqual(status, 200)
+            self.assertIn(b'data-base-path="/mytodos"', html)
+            self.assertIn(b'href="/mytodos/style.css"', html)
+
+            status, _, _ = self.request(
+                "GET", "/mytodos/app.js", port=prefixed_port
+            )
+            self.assertEqual(status, 200)
+            status, _, _ = self.request(
+                "GET", "/", port=prefixed_port
+            )
+            self.assertEqual(status, 404)
+
+            status, _, headers = self.request(
+                "POST",
+                "/mytodos/api/login",
+                {"username": "alice", "password": "correct horse battery staple"},
+                port=prefixed_port,
+            )
+            self.assertEqual(status, 200)
+            self.assertIn("Path=/mytodos/", headers["Set-Cookie"])
+            cookie = headers["Set-Cookie"].split(";", 1)[0]
+
+            event_connection = http.client.HTTPConnection(
+                "127.0.0.1", prefixed_port, timeout=3
+            )
+            event_connection.request(
+                "GET", "/mytodos/api/events", headers={"Cookie": cookie}
+            )
+            event_response = event_connection.getresponse()
+            self.assertEqual(event_response.status, 200)
+            self.assertEqual(event_response.readline(), b": connected\n")
+            self.assertEqual(event_response.readline(), b"\n")
+
+            self.request(
+                "POST",
+                "/mytodos/api/lists",
+                {"name": "Prefixed", "kind": "todo"},
+                cookie=cookie,
+                port=prefixed_port,
+            )
+            self.assertEqual(event_response.readline(), b"event: refresh\n")
+            self.assertEqual(event_response.readline(), b"data: {}\n")
+            self.assertEqual(event_response.readline(), b"\n")
+            event_connection.close()
+
+            status, me, _ = self.request(
+                "GET", "/mytodos/api/me", cookie=cookie, port=prefixed_port
+            )
+            self.assertEqual(status, 200)
+            self.assertEqual(me["username"], "alice")
+        finally:
+            prefixed_server.shutdown()
+            prefixed_server.server_close()
+            prefixed_thread.join(timeout=2)
 
 
 if __name__ == "__main__":

@@ -10,7 +10,7 @@ Requires Python 3.10+; there are no third-party packages.
 python3 server.py
 ```
 
-By default, the app listens on `127.0.0.1:8000` and stores data in `data/mytodos.sqlite3`. Set `MYTODOS_HOST`, `MYTODOS_PORT`, or `MYTODOS_DB` to override these defaults.
+By default, the app listens on `127.0.0.1:8000` and stores data in `data/mytodos.sqlite3`. Set `MYTODOS_HOST`, `MYTODOS_PORT`, or `MYTODOS_DB` to override these defaults. `MYTODOS_BASE_PATH` optionally mounts the app under a URL prefix (for example, `/mytodos`); it is empty by default for `/`.
 
 Create a household and its first account from the server command line:
 
@@ -111,6 +111,8 @@ sudo -u mytodos python3 /opt/mytodos/cli.py --db /var/lib/mytodos/mytodos.sqlite
 ```
 
 View logs with `sudo journalctl -u mytodos -f`; restart manually with `sudo systemctl restart mytodos`.
+
+For HTTPS Nginx examples serving MyTodos either at `/` or under `/mytodos`, see [docs/nginx.md](./docs/nginx.md). The subpath option also requires setting `MYTODOS_BASE_PATH=/mytodos` in the service environment.
 
 ## Android app
 

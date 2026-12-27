@@ -1,12 +1,12 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-base-path="__BASE_PATH__">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#151c18">
   <title>MyTodos</title>
-  <link rel="stylesheet" href="/style.css">
-  <script src="/app.js" defer></script>
+  <link rel="stylesheet" href="__BASE_PATH__/style.css">
+  <script src="__BASE_PATH__/app.js" defer></script>
 </head>
 <body>
   <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Switch to light mode" title="Switch to light mode">
@@ -31,7 +31,7 @@
 
   <div id="app-view" class="app-shell" hidden>
     <header class="topbar">
-      <a class="brand" href="/" aria-label="MyTodos home">
+      <a class="brand" href="__BASE_PATH__/" aria-label="MyTodos home">
         <span class="brand-mark" aria-hidden="true">M</span>
         <span>mytodos</span>
       </a>
