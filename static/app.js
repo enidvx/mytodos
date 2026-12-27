@@ -100,6 +100,51 @@ function createListButton(list) {
   return button;
 }
 
+function calendarDayNumber(year, month, day) {
+  const value = new Date(0);
+  value.setUTCFullYear(year, month - 1, day);
+  value.setUTCHours(0, 0, 0, 0);
+  return value.getTime() / 86400000;
+}
+
+function createDeadline(item) {
+  if (!item.dueDate) return null;
+
+  const [year, month, day] = item.dueDate.split("-").map(Number);
+  const dueDate = new Date(`${item.dueDate}T00:00:00`);
+  const formattedDate = new Intl.DateTimeFormat(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  }).format(dueDate);
+  const deadline = document.createElement("span");
+  deadline.className = "item-deadline";
+
+  if (item.completed) {
+    deadline.classList.add("completed");
+    deadline.textContent = `Due ${formattedDate}`;
+    return deadline;
+  }
+
+  const today = new Date();
+  const daysRemaining = calendarDayNumber(year, month, day)
+    - calendarDayNumber(today.getFullYear(), today.getMonth() + 1, today.getDate());
+  if (daysRemaining < 0) {
+    deadline.classList.add("overdue");
+    const daysOverdue = Math.abs(daysRemaining);
+    deadline.textContent = `Overdue by ${daysOverdue} ${daysOverdue === 1 ? "day" : "days"} · ${formattedDate}`;
+  } else if (daysRemaining === 0) {
+    deadline.classList.add("soon");
+    deadline.textContent = `Due today · ${formattedDate}`;
+  } else if (daysRemaining <= 14) {
+    deadline.classList.add("soon");
+    deadline.textContent = `${daysRemaining} ${daysRemaining === 1 ? "day" : "days"} left · ${formattedDate}`;
+  } else {
+    deadline.textContent = `${formattedDate} · ${daysRemaining} days left`;
+  }
+  return deadline;
+}
+
 function render() {
   listCount.textContent = String(lists.length);
   listNav.replaceChildren(...lists.map(createListButton));
@@ -127,6 +172,9 @@ function render() {
     const row = document.createElement("div");
     row.className = `item-row${item.completed ? " completed" : ""}`;
 
+    const main = document.createElement("label");
+    main.className = "item-main";
+
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
     checkbox.checked = item.completed;
@@ -147,6 +195,13 @@ function render() {
     text.className = "item-text";
     text.textContent = item.text;
 
+    const copy = document.createElement("span");
+    copy.className = "item-copy";
+    copy.append(text);
+    const deadline = createDeadline(item);
+    if (deadline) copy.append(deadline);
+    main.append(checkbox, copy);
+
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "remove-item";
@@ -161,7 +216,7 @@ function render() {
       }
     });
 
-    row.append(checkbox, text, remove);
+    row.append(main, remove);
     itemList.append(row);
   }
 }
@@ -235,12 +290,14 @@ document.querySelector("#new-item-form").addEventListener("submit", async (event
   const list = lists.find((entry) => entry.id === activeListId);
   if (!list) return;
   const input = document.querySelector("#new-item-text");
+  const dueDateInput = document.querySelector("#new-item-due");
   try {
     await api(`/api/lists/${list.id}/items`, {
       method: "POST",
-      body: JSON.stringify({ text: input.value }),
+      body: JSON.stringify({ text: input.value, dueDate: dueDateInput.value || null }),
     });
     input.value = "";
+    dueDateInput.value = "";
     await loadLists();
     input.focus();
   } catch (error) {

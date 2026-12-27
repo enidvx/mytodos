@@ -7,6 +7,7 @@ import secrets
 import sqlite3
 import time
 from contextlib import contextmanager
+from datetime import date
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -21,6 +22,7 @@ SESSION_COOKIE = "mytodos_session"
 SESSION_LIFETIME = 14 * 24 * 60 * 60
 LIST_KINDS = {"grocery", "chores", "todo"}
 BASE_PATH_SEGMENT = re.compile(r"[A-Za-z0-9_-]+\Z")
+DATE_FORMAT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
 
 
 def normalize_base_path(value):
@@ -33,6 +35,18 @@ def normalize_base_path(value):
     if not segments or not all(BASE_PATH_SEGMENT.fullmatch(part) for part in segments):
         raise ValueError("MYTODOS_BASE_PATH must be / or a URL path such as /mytodos")
     return "/" + "/".join(segments)
+
+
+def validate_due_date(value):
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str) or not DATE_FORMAT.fullmatch(value):
+        raise ValueError("Deadline must be a valid date in YYYY-MM-DD format")
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        raise ValueError("Deadline must be a valid date in YYYY-MM-DD format")
+    return value
 
 
 def database_path():
@@ -89,6 +103,7 @@ def initialize_database(path=None):
                 list_id INTEGER NOT NULL REFERENCES lists(id) ON DELETE CASCADE,
                 text TEXT NOT NULL,
                 completed INTEGER NOT NULL DEFAULT 0 CHECK (completed IN (0, 1)),
+                due_date TEXT,
                 created_at INTEGER NOT NULL
             );
             CREATE INDEX IF NOT EXISTS lists_household_idx ON lists(household_id);
@@ -96,6 +111,11 @@ def initialize_database(path=None):
             CREATE INDEX IF NOT EXISTS sessions_expiry_idx ON sessions(expires_at);
             """
         )
+        item_columns = {
+            row["name"] for row in conn.execute("PRAGMA table_info(items)")
+        }
+        if "due_date" not in item_columns:
+            conn.execute("ALTER TABLE items ADD COLUMN due_date TEXT")
     return path
 
 
@@ -427,7 +447,7 @@ class HouseholdHandler(BaseHTTPRequestHandler):
             rows = conn.execute(
                 """
                 SELECT lists.id AS list_id, lists.name, lists.kind,
-                       items.id AS item_id, items.text, items.completed
+                       items.id AS item_id, items.text, items.completed, items.due_date
                 FROM lists
                 LEFT JOIN items ON items.list_id = lists.id
                 WHERE lists.household_id = ?
@@ -442,6 +462,7 @@ class HouseholdHandler(BaseHTTPRequestHandler):
                     "id": row["item_id"],
                     "text": row["text"],
                     "completed": bool(row["completed"]),
+                    "dueDate": row["due_date"],
                 }
                 if row["item_id"] is not None
                 else None
@@ -523,6 +544,11 @@ class HouseholdHandler(BaseHTTPRequestHandler):
         if not isinstance(text, str) or not 1 <= len(text.strip()) <= 300:
             self._json(HTTPStatus.BAD_REQUEST, {"error": "Item must be 1-300 characters"})
             return
+        try:
+            due_date = validate_due_date(data.get("dueDate"))
+        except ValueError as error:
+            self._json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
+            return
         with database(self.db_path) as conn:
             belongs = conn.execute(
                 "SELECT 1 FROM lists WHERE id = ? AND household_id = ?",
@@ -532,8 +558,9 @@ class HouseholdHandler(BaseHTTPRequestHandler):
                 self._json(HTTPStatus.NOT_FOUND, {"error": "List not found"})
                 return
             cursor = conn.execute(
-                "INSERT INTO items(list_id, text, created_at) VALUES (?, ?, ?)",
-                (list_id, text.strip(), int(time.time())),
+                "INSERT INTO items(list_id, text, due_date, created_at) "
+                "VALUES (?, ?, ?, ?)",
+                (list_id, text.strip(), due_date, int(time.time())),
             )
             item_id = cursor.lastrowid
         self.event_hub.publish(user["household_id"])
@@ -560,6 +587,14 @@ class HouseholdHandler(BaseHTTPRequestHandler):
                 return
             fields.append("text = ?")
             values.append(text.strip())
+        if "dueDate" in data:
+            try:
+                due_date = validate_due_date(data["dueDate"])
+            except ValueError as error:
+                self._json(HTTPStatus.BAD_REQUEST, {"error": str(error)})
+                return
+            fields.append("due_date = ?")
+            values.append(due_date)
         if not fields:
             self._json(HTTPStatus.BAD_REQUEST, {"error": "No item changes provided"})
             return

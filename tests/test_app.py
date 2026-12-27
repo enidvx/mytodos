@@ -1,6 +1,7 @@
 import http.client
 import json
 import socket
+import sqlite3
 import tempfile
 import threading
 import unittest
@@ -93,7 +94,10 @@ class AppTestCase(unittest.TestCase):
 
         status, lists, _ = self.request("GET", "/api/lists", cookie=alice)
         self.assertEqual(status, 200)
-        self.assertEqual(lists[0]["items"], [{"id": item_id, "text": "Apples", "completed": False}])
+        self.assertEqual(
+            lists[0]["items"],
+            [{"id": item_id, "text": "Apples", "completed": False, "dueDate": None}],
+        )
 
         bob = self.login("bob", "another correct password")
         status, other_lists, _ = self.request("GET", "/api/lists", cookie=bob)
@@ -174,6 +178,85 @@ class AppTestCase(unittest.TestCase):
             "POST", "/api/lists", {"name": "Groceries", "kind": "unknown"}, alice
         )
         self.assertEqual(status, 400)
+
+    def test_item_deadlines_are_validated_and_can_be_cleared(self):
+        alice = self.login("alice", "correct horse battery staple")
+        _, created_list, _ = self.request(
+            "POST", "/api/lists", {"name": "Errands", "kind": "todo"}, alice
+        )
+        list_id = created_list["id"]
+
+        status, _, _ = self.request(
+            "POST",
+            f"/api/lists/{list_id}/items",
+            {"text": "Pick up parcel", "dueDate": "2040-02-29"},
+            alice,
+        )
+        self.assertEqual(status, 201)
+        status, lists, _ = self.request("GET", "/api/lists", cookie=alice)
+        self.assertEqual(status, 200)
+        item = lists[0]["items"][0]
+        self.assertEqual(item["dueDate"], "2040-02-29")
+
+        status, _, _ = self.request(
+            "POST",
+            f"/api/lists/{list_id}/items",
+            {"text": "Invalid date", "dueDate": "2041-02-29"},
+            alice,
+        )
+        self.assertEqual(status, 400)
+        status, _, _ = self.request(
+            "PATCH",
+            f"/api/items/{item['id']}",
+            {"dueDate": "not-a-date"},
+            alice,
+        )
+        self.assertEqual(status, 400)
+
+        status, _, _ = self.request(
+            "PATCH", f"/api/items/{item['id']}", {"dueDate": None}, alice
+        )
+        self.assertEqual(status, 200)
+        status, lists, _ = self.request("GET", "/api/lists", cookie=alice)
+        self.assertEqual(status, 200)
+        self.assertIsNone(lists[0]["items"][0]["dueDate"])
+
+    def test_existing_database_migrates_items_with_deadlines(self):
+        legacy_path = Path(self.temp_dir.name) / "legacy.sqlite3"
+        with sqlite3.connect(legacy_path) as conn:
+            conn.executescript(
+                """
+                CREATE TABLE households (
+                    id INTEGER PRIMARY KEY,
+                    name TEXT NOT NULL UNIQUE COLLATE NOCASE
+                );
+                CREATE TABLE lists (
+                    id INTEGER PRIMARY KEY,
+                    household_id INTEGER NOT NULL REFERENCES households(id),
+                    name TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    created_at INTEGER NOT NULL
+                );
+                CREATE TABLE items (
+                    id INTEGER PRIMARY KEY,
+                    list_id INTEGER NOT NULL REFERENCES lists(id),
+                    text TEXT NOT NULL,
+                    completed INTEGER NOT NULL DEFAULT 0,
+                    created_at INTEGER NOT NULL
+                );
+                INSERT INTO households VALUES (1, 'Home');
+                INSERT INTO lists VALUES (1, 1, 'Groceries', 'grocery', 1);
+                INSERT INTO items VALUES (1, 1, 'Apples', 0, 1);
+                """
+            )
+
+        initialize_database(legacy_path)
+        with database(legacy_path) as conn:
+            columns = {row["name"] for row in conn.execute("PRAGMA table_info(items)")}
+            item = conn.execute("SELECT text, due_date FROM items WHERE id = 1").fetchone()
+        self.assertIn("due_date", columns)
+        self.assertEqual(item["text"], "Apples")
+        self.assertIsNone(item["due_date"])
 
     def test_other_household_member_receives_live_refresh(self):
         alice = self.login("alice", "correct horse battery staple")

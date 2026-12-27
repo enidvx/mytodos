@@ -1,40 +1,42 @@
 :root {
   color-scheme: dark;
-  --ink: #e4ebe6;
-  --muted: #9aa8a0;
-  --line: #303c35;
-  --paper: #1e2923;
-  --canvas: #151c18;
-  --green: #83c99e;
-  --green-dark: #a0ddb5;
-  --green-light: #263d30;
-  --button-green: #397a56;
-  --button-green-hover: #478c64;
-  --quiet-ink: #b0bcb3;
-  --red: #f08f89;
-  --sidebar: #19221d;
-  --hover-surface: #26332b;
-  --field: #202b25;
-  --field-border: #38473d;
-  --focus-border: #83ad94;
-  --focus-ring: #294333;
-  --badge: #29362e;
-  --badge-ink: #a7b5aa;
-  --list-ink: #acb9b0;
-  --list-count: #9aa89f;
-  --grocery-ink: #e1b875;
-  --grocery-bg: #42331e;
-  --chores-ink: #b0aaf0;
-  --chores-bg: #34314c;
-  --todo-ink: #87c9ac;
-  --todo-bg: #263f35;
-  --row-line: #2b3730;
-  --completed-ink: #8a9990;
-  --remove-ink: #95a198;
-  --danger-hover: #422c2a;
-  --toast-bg: #293b31;
+  --ink: #e8edf5;
+  --muted: #a8b4c5;
+  --line: #39475a;
+  --paper: #273447;
+  --canvas: #1c2634;
+  --green: #91b9ff;
+  --green-dark: #b9d3ff;
+  --green-light: #344969;
+  --button-green: #4f7fc7;
+  --button-green-hover: #6292db;
+  --quiet-ink: #bbc7d8;
+  --red: #ff9e9a;
+  --sidebar: #222e3d;
+  --hover-surface: #334258;
+  --field: #2d3a4d;
+  --field-border: #47566b;
+  --focus-border: #92baff;
+  --focus-ring: #364b68;
+  --badge: #35445a;
+  --badge-ink: #cfdbeb;
+  --list-ink: #c8d3e2;
+  --list-count: #acbad0;
+  --grocery-ink: #f2cb83;
+  --grocery-bg: #574522;
+  --chores-ink: #c5b5ff;
+  --chores-bg: #453e62;
+  --todo-ink: #82d7e0;
+  --todo-bg: #294d59;
+  --row-line: #38475b;
+  --completed-ink: #a0adc0;
+  --deadline-soon: #f2cb83;
+  --deadline-overdue: #ff9e9a;
+  --remove-ink: #aab6c7;
+  --danger-hover: #52383a;
+  --toast-bg: #182433;
   --toast-ink: #fff;
-  --login-glow: #23372b;
+  --login-glow: #2b405c;
   --topbar-safe-space: 126px;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-synthesis: none;
@@ -73,6 +75,8 @@
   --todo-bg: #e4f3ed;
   --row-line: #eff1ed;
   --completed-ink: #9aa39d;
+  --deadline-soon: #a26a28;
+  --deadline-overdue: #b75450;
   --remove-ink: #9ca69f;
   --danger-hover: #fff0ef;
   --toast-bg: #293b31;
@@ -158,15 +162,25 @@ input:focus, select:focus { border-color: var(--focus-border); box-shadow: 0 0 0
 .muted { color: var(--muted); font-size: 13px; line-height: 1.6; }
 .list-heading .muted { margin: 0; }
 .list-actions { display: flex; align-items: center; gap: 2px; }
-.new-item-form { display: flex; align-items: center; gap: 10px; min-height: 58px; padding: 8px 9px 8px 15px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); box-shadow: 0 4px 16px #00000012; }
-.plus-mark { color: var(--green); font-size: 22px; font-weight: 400; }
-.new-item-form input { flex: 1; min-width: 0; height: 38px; border: 0; outline: 0; color: var(--ink); font-size: 14px; }
-.new-item-form input:focus { box-shadow: none; }
+.new-item-form { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "plus text add" ". deadline deadline"; align-items: center; column-gap: 10px; row-gap: 3px; min-height: 58px; padding: 8px 9px 8px 15px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); box-shadow: 0 4px 16px #00000012; }
+.plus-mark { grid-area: plus; color: var(--green); font-size: 22px; font-weight: 400; }
+.new-item-form #new-item-text { grid-area: text; min-width: 0; height: 38px; border: 0; outline: 0; background: transparent; color: var(--ink); font-size: 14px; }
+.new-item-form #new-item-text:focus { box-shadow: none; }
+.new-item-form > .button { grid-area: add; }
+.deadline-entry { grid-area: deadline; display: flex; align-items: center; gap: 9px; padding-bottom: 2px; }
+.deadline-entry label { color: var(--muted); font-size: 11px; }
+.deadline-entry input { height: 28px; padding: 2px 7px; border: 1px solid var(--field-border); border-radius: 6px; background: var(--field); color: var(--ink); font-size: 12px; }
 .item-list { margin-top: 16px; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); }
 .item-row { display: flex; align-items: center; gap: 13px; min-height: 57px; padding: 8px 14px; border-bottom: 1px solid var(--row-line); }
 .item-row:last-child { border-bottom: 0; }
-.item-row input { width: 17px; height: 17px; margin: 0; accent-color: var(--green); cursor: pointer; }
-.item-text { flex: 1; overflow-wrap: anywhere; font-size: 14px; }
+.item-main { display: flex; align-items: center; flex: 1; gap: 13px; min-width: 0; cursor: pointer; }
+.item-main input { flex: 0 0 17px; width: 17px; height: 17px; margin: 0; accent-color: var(--green); cursor: pointer; }
+.item-copy { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; }
+.item-text { overflow-wrap: anywhere; font-size: 14px; }
+.item-deadline { color: var(--muted); font-size: 11px; line-height: 1.35; }
+.item-deadline.soon { color: var(--deadline-soon); }
+.item-deadline.overdue { color: var(--deadline-overdue); }
+.item-deadline.completed { color: var(--completed-ink); }
 .item-row.completed .item-text { color: var(--completed-ink); text-decoration: line-through; }
 .remove-item { display: grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; color: var(--remove-ink); font-size: 22px; }
 .remove-item:hover { background: var(--danger-hover); color: var(--red); }
@@ -214,7 +228,7 @@ input:focus, select:focus { border-color: var(--focus-border); box-shadow: 0 0 0
   .account-copy { display: none; }
   .new-list-form { grid-template-columns: minmax(0, 1fr) 110px; }
   .new-list-form .button { grid-column: 1 / -1; }
-  .new-item-form { gap: 7px; padding-left: 10px; }
-  .new-item-form .button { padding: 9px 10px; }
+  .new-item-form { column-gap: 7px; padding-left: 10px; }
+  .new-item-form > .button { padding: 9px 10px; }
   .list-heading h2 { font-size: 27px; }
 }
