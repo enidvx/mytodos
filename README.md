@@ -10,7 +10,7 @@ Requires Python 3.10+; there are no third-party packages.
 python3 server.py
 ```
 
-By default, the app listens on `127.0.0.1:8000` and stores data in `data/mytodos.sqlite3`. Set `MYTODOS_HOST`, `MYTODOS_PORT`, or `MYTODOS_DB` to override these defaults. `MYTODOS_BASE_PATH` optionally mounts the app under a URL prefix (for example, `/mytodos`); it is empty by default for `/`.
+By default, the app listens on `127.0.0.1:8000`, stores data in `data/mytodos.sqlite3`, and writes audit events to `/var/log/mytodos/mytodos.log`. Set `MYTODOS_HOST`, `MYTODOS_PORT`, `MYTODOS_DB`, or `MYTODOS_LOG_FILE` to override these defaults. The default log path must be writable by the account running the server; for an unprivileged local run, use `MYTODOS_LOG_FILE="$PWD/data/mytodos.log" python3 server.py`. `MYTODOS_BASE_PATH` optionally mounts the app under a URL prefix (for example, `/mytodos`); it is empty by default for `/`.
 
 Create a household and its first account from the server command line:
 
@@ -82,6 +82,7 @@ StateDirectory=mytodos
 Environment=MYTODOS_HOST=127.0.0.1
 Environment=MYTODOS_PORT=8000
 Environment=MYTODOS_DB=/var/lib/mytodos/mytodos.sqlite3
+Environment=MYTODOS_LOG_FILE=/var/log/mytodos/mytodos.log
 Environment=MYTODOS_COOKIE_SECURE=1
 ExecStart=/usr/bin/python3 /opt/mytodos/server.py
 Restart=on-failure
@@ -90,12 +91,14 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
+LogsDirectory=mytodos
+LogsDirectoryMode=0750
 
 [Install]
 WantedBy=multi-user.target
 ```
 
-Load and start the service; systemd will start it on boot and restart it after failures:
+Load and start the service; systemd will create the writable log directory, start it on boot, and restart it after failures. For an existing installation, update the unit with `LogsDirectory` and restart the service:
 
 ```sh
 sudo systemctl daemon-reload
@@ -110,7 +113,13 @@ sudo -u mytodos python3 /opt/mytodos/cli.py --db /var/lib/mytodos/mytodos.sqlite
 sudo -u mytodos python3 /opt/mytodos/cli.py --db /var/lib/mytodos/mytodos.sqlite3 create-user alice --household "The Smiths"
 ```
 
-View logs with `sudo journalctl -u mytodos -f`; restart manually with `sudo systemctl restart mytodos`.
+View service and request logs with `sudo journalctl -u mytodos -f`. Successful list and item changes are also recorded in `/var/log/mytodos/mytodos.log`, rotated at 5 MiB with five backups:
+
+```sh
+sudo tail -f /var/log/mytodos/mytodos.log
+```
+
+Audit records identify the actor and household and include list/item IDs and changed fields. Passwords and list/item text are not logged. `LogsDirectory` creates `/var/log/mytodos` for the service account. For manual runs, set `MYTODOS_LOG_FILE` to a writable location if the default path is not writable.
 
 For HTTPS Nginx examples serving MyTodos either at `/` or under `/mytodos`, see [docs/nginx.md](./docs/nginx.md). The subpath option also requires setting `MYTODOS_BASE_PATH=/mytodos` in the service environment.
 

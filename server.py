@@ -1,5 +1,6 @@
 import hashlib
 import json
+import logging
 import os
 import queue
 import re
@@ -11,6 +12,7 @@ from datetime import date
 from http import HTTPStatus
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from threading import Lock
 from urllib.parse import urlsplit
@@ -23,6 +25,8 @@ SESSION_LIFETIME = 14 * 24 * 60 * 60
 LIST_KINDS = {"grocery", "chores", "todo"}
 BASE_PATH_SEGMENT = re.compile(r"[A-Za-z0-9_-]+\Z")
 DATE_FORMAT = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}\Z")
+AUDIT_LOGGER = logging.getLogger("mytodos.audit")
+DEFAULT_AUDIT_LOG = Path("/var/log/mytodos/mytodos.log")
 
 
 def normalize_base_path(value):
@@ -47,6 +51,44 @@ def validate_due_date(value):
     except ValueError:
         raise ValueError("Deadline must be a valid date in YYYY-MM-DD format")
     return value
+
+
+def configure_audit_logging(path=None):
+    log_path = Path(path or os.environ.get("MYTODOS_LOG_FILE", DEFAULT_AUDIT_LOG))
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    handler = RotatingFileHandler(
+        log_path,
+        maxBytes=5 * 1024 * 1024,
+        backupCount=5,
+        encoding="utf-8",
+    )
+    try:
+        os.chmod(log_path, 0o640)
+    except OSError:
+        handler.close()
+        raise
+    handler.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+
+    for previous in tuple(AUDIT_LOGGER.handlers):
+        AUDIT_LOGGER.removeHandler(previous)
+        previous.close()
+    AUDIT_LOGGER.setLevel(logging.INFO)
+    AUDIT_LOGGER.propagate = False
+    AUDIT_LOGGER.addHandler(handler)
+    return AUDIT_LOGGER
+
+
+def log_audit_event(event, user, **details):
+    record = {
+        "event": event,
+        "actor": user["username"],
+        "actor_user_id": user["id"],
+        "household_id": user["household_id"],
+        **details,
+    }
+    AUDIT_LOGGER.info(
+        "%s", json.dumps(record, separators=(",", ":"), ensure_ascii=True)
+    )
 
 
 def database_path():
@@ -504,6 +546,13 @@ class HouseholdHandler(BaseHTTPRequestHandler):
                 (user["household_id"], name.strip(), kind, due_date, int(time.time())),
             )
             list_id = cursor.lastrowid
+        log_audit_event(
+            "list.created",
+            user,
+            list_id=list_id,
+            kind=kind,
+            deadline_set=due_date is not None,
+        )
         self.event_hub.publish(user["household_id"])
         self._json(HTTPStatus.CREATED, {"id": list_id})
 
@@ -525,6 +574,7 @@ class HouseholdHandler(BaseHTTPRequestHandler):
         if cursor.rowcount == 0:
             self._json(HTTPStatus.NOT_FOUND, {"error": "List not found"})
             return
+        log_audit_event("list.renamed", user, list_id=list_id)
         self.event_hub.publish(user["household_id"])
         self._json(HTTPStatus.OK, {"ok": True})
 
@@ -537,6 +587,7 @@ class HouseholdHandler(BaseHTTPRequestHandler):
         if cursor.rowcount == 0:
             self._json(HTTPStatus.NOT_FOUND, {"error": "List not found"})
             return
+        log_audit_event("list.deleted", user, list_id=list_id)
         self.event_hub.publish(user["household_id"])
         self._json(HTTPStatus.OK, {"ok": True})
 
@@ -569,6 +620,12 @@ class HouseholdHandler(BaseHTTPRequestHandler):
                 (list_id, text.strip(), int(time.time())),
             )
             item_id = cursor.lastrowid
+        log_audit_event(
+            "item.created",
+            user,
+            item_id=item_id,
+            list_id=list_id,
+        )
         self.event_hub.publish(user["household_id"])
         self._json(HTTPStatus.CREATED, {"id": item_id})
 
@@ -614,6 +671,13 @@ class HouseholdHandler(BaseHTTPRequestHandler):
         if cursor.rowcount == 0:
             self._json(HTTPStatus.NOT_FOUND, {"error": "Item not found"})
             return
+        log_audit_event(
+            "item.updated",
+            user,
+            item_id=item_id,
+            changes=",".join(field.split(" = ", 1)[0] for field in fields),
+            completed=data.get("completed"),
+        )
         self.event_hub.publish(user["household_id"])
         self._json(HTTPStatus.OK, {"ok": True})
 
@@ -630,6 +694,7 @@ class HouseholdHandler(BaseHTTPRequestHandler):
         if cursor.rowcount == 0:
             self._json(HTTPStatus.NOT_FOUND, {"error": "Item not found"})
             return
+        log_audit_event("item.deleted", user, item_id=item_id)
         self.event_hub.publish(user["household_id"])
         self._json(HTTPStatus.OK, {"ok": True})
 
@@ -702,6 +767,7 @@ def main():
     host = os.environ.get("MYTODOS_HOST", "127.0.0.1")
     port = int(os.environ.get("MYTODOS_PORT", "8000"))
     base_path = os.environ.get("MYTODOS_BASE_PATH", "")
+    configure_audit_logging()
     httpd = make_server(host, port, base_path=base_path)
     print(f"MyTodos listening on http://{host}:{port}")
     try:

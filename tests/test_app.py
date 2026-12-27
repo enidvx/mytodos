@@ -7,7 +7,13 @@ import threading
 import unittest
 from pathlib import Path
 
-from server import database, hash_password, initialize_database, make_server
+from server import (
+    configure_audit_logging,
+    database,
+    hash_password,
+    initialize_database,
+    make_server,
+)
 
 
 class AppTestCase(unittest.TestCase):
@@ -117,6 +123,75 @@ class AppTestCase(unittest.TestCase):
         self.assertEqual(status, 200)
         status, _, _ = self.request("DELETE", f"/api/lists/{list_id}", cookie=alice)
         self.assertEqual(status, 200)
+
+    def test_successful_list_and_item_changes_are_audited_without_content(self):
+        log_path = Path(self.temp_dir.name) / "logs" / "mytodos.log"
+        logger = configure_audit_logging(log_path)
+
+        def close_audit_handlers():
+            for handler in tuple(logger.handlers):
+                logger.removeHandler(handler)
+                handler.close()
+
+        self.addCleanup(close_audit_handlers)
+        alice = self.login("alice", "correct horse battery staple")
+        _, created_list, _ = self.request(
+            "POST",
+            "/api/lists",
+            {"name": "Private list title", "kind": "grocery"},
+            alice,
+        )
+        list_id = created_list["id"]
+        self.request(
+            "PATCH",
+            f"/api/lists/{list_id}",
+            {"name": "Renamed private list"},
+            alice,
+        )
+        _, created_item, _ = self.request(
+            "POST",
+            f"/api/lists/{list_id}/items",
+            {"text": "Private item text"},
+            alice,
+        )
+        item_id = created_item["id"]
+        self.request(
+            "PATCH",
+            f"/api/items/{item_id}",
+            {"completed": True, "text": "Updated private text"},
+            alice,
+        )
+        self.request("DELETE", f"/api/items/{item_id}", cookie=alice)
+        self.request("DELETE", f"/api/lists/{list_id}", cookie=alice)
+
+        records = [
+            json.loads(line[line.index("{"):])
+            for line in log_path.read_text(encoding="utf-8").splitlines()
+        ]
+        self.assertEqual(
+            [record["event"] for record in records],
+            [
+                "list.created",
+                "list.renamed",
+                "item.created",
+                "item.updated",
+                "item.deleted",
+                "list.deleted",
+            ],
+        )
+        self.assertTrue(all(record["actor"] == "alice" for record in records))
+        updated_item = next(record for record in records if record["event"] == "item.updated")
+        self.assertEqual(updated_item["changes"], "completed,text")
+        self.assertTrue(updated_item["completed"])
+        log_text = log_path.read_text(encoding="utf-8")
+        for private_value in (
+            "correct horse battery staple",
+            "Private list title",
+            "Renamed private list",
+            "Private item text",
+            "Updated private text",
+        ):
+            self.assertNotIn(private_value, log_text)
 
     def test_invalid_credentials_and_unauthenticated_api(self):
         status, _, _ = self.request(

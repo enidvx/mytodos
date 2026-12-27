@@ -203,8 +203,6 @@ function render() {
     const copy = document.createElement("span");
     copy.className = "item-copy";
     copy.append(text);
-    const deadline = createDeadline(item);
-    if (deadline) copy.append(deadline);
     main.append(checkbox, copy);
 
     const remove = document.createElement("button");
