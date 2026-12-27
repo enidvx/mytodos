@@ -4,6 +4,7 @@ const loginForm = document.querySelector("#login-form");
 const loginError = document.querySelector("#login-error");
 const listNav = document.querySelector("#list-nav");
 const listCount = document.querySelector("#list-count");
+const workspace = document.querySelector(".workspace");
 const listContent = document.querySelector("#list-content");
 const emptyState = document.querySelector("#empty-state");
 const itemList = document.querySelector("#item-list");
@@ -12,9 +13,14 @@ const themeToggle = document.querySelector("#theme-toggle");
 const themeColor = document.querySelector('meta[name="theme-color"]');
 const basePath = document.documentElement.dataset.basePath || "";
 
+if (/Android/i.test(navigator.userAgent)) {
+  document.documentElement.classList.add("android-device");
+}
+
 const kindLabels = { grocery: "Groceries", chores: "Chores", todo: "To-do" };
 let lists = [];
 let activeListId = null;
+let mobileView = "home";
 let eventSource = null;
 let toastTimer;
 
@@ -61,6 +67,8 @@ function showToast(message) {
 function showLogin() {
   eventSource?.close();
   eventSource = null;
+  mobileView = "home";
+  workspace.dataset.mobileView = mobileView;
   appView.hidden = true;
   loginView.hidden = false;
 }
@@ -69,6 +77,7 @@ async function loadLists() {
   lists = await api("/api/lists");
   if (!lists.some((list) => list.id === activeListId)) {
     activeListId = lists[0]?.id ?? null;
+    if (mobileView === "list") mobileView = "home";
   }
   render();
 }
@@ -101,6 +110,7 @@ function createListButton(list) {
   button.append(icon, copy, remaining);
   button.addEventListener("click", () => {
     activeListId = list.id;
+    mobileView = "list";
     render();
   });
   return button;
@@ -146,6 +156,7 @@ function createDeadline(dueDateValue) {
 }
 
 function render() {
+  workspace.dataset.mobileView = mobileView;
   listCount.textContent = String(lists.length);
   listNav.replaceChildren(...lists.map(createListButton));
   const list = lists.find((entry) => entry.id === activeListId);
@@ -284,10 +295,16 @@ document.querySelector("#new-list-form").addEventListener("submit", async (event
     document.querySelector("#new-list-due").value = "";
     await loadLists();
     activeListId = lists[lists.length - 1]?.id ?? activeListId;
+    mobileView = "list";
     render();
   } catch (error) {
     errorLabel.textContent = error.message;
   }
+});
+
+document.querySelector("#mobile-home-button").addEventListener("click", () => {
+  mobileView = "home";
+  render();
 });
 
 document.querySelector("#new-item-form").addEventListener("submit", async (event) => {
@@ -329,6 +346,7 @@ document.querySelector("#delete-list-button").addEventListener("click", async ()
   if (!list || !window.confirm(`Delete "${list.name}" and all its items?`)) return;
   try {
     await api(`/api/lists/${list.id}`, { method: "DELETE" });
+    mobileView = "home";
     await loadLists();
   } catch (error) {
     showToast(error.message);

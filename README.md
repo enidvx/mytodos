@@ -50,6 +50,8 @@ Sign in with a provisioned username and password. Create grocery, chore, or to-d
 
 The app opens in dark mode. Use the toggle in the top-right corner to switch to light mode; your choice is remembered in that browser.
 
+On phones and Android tablets, the home screen shows household lists and list creation. Open a list for a focused item view, then use **All lists** to return.
+
 Database queries bind user-provided values as parameters, and list content is rendered as text rather than executable HTML. Malformed API requests are rejected and their connections closed.
 
 For access beyond the same machine, put the app behind an HTTPS reverse proxy, restrict access to trusted users, and set `MYTODOS_COOKIE_SECURE=1` in the server environment. The app itself is intentionally a small single-process service; SQLite provides persistence, while live notifications are shared between its web connections.

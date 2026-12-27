@@ -160,42 +160,11 @@ public final class MainActivity extends Activity {
             createWebView();
         }
 
-        LinearLayout page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        page.setBackgroundColor(BACKGROUND);
-
-        LinearLayout toolbar = new LinearLayout(this);
-        toolbar.setGravity(Gravity.CENTER_VERTICAL);
-        toolbar.setPadding(dp(16), 0, dp(8), 0);
-        toolbar.setBackgroundColor(BACKGROUND);
-        TextView title = new TextView(this);
-        title.setText("MyTodos");
-        title.setTextColor(TEXT);
-        title.setTextSize(17);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        toolbar.addView(title, new LinearLayout.LayoutParams(0, dp(56), 1));
-
-        Button changeServer = new Button(this);
-        changeServer.setText("Change server");
-        changeServer.setTextSize(12);
-        changeServer.setTextColor(TEXT);
-        changeServer.setBackgroundTintList(
-            android.content.res.ColorStateList.valueOf(SURFACE)
-        );
-        toolbar.addView(changeServer, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)
-        ));
-        changeServer.setOnClickListener(view -> showServerForm(""));
-
-        page.addView(toolbar, matchWrap());
         ViewGroup oldParent = (ViewGroup) webView.getParent();
         if (oldParent != null) {
             oldParent.removeView(webView);
         }
-        page.addView(webView, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1
-        ));
-        setScreen(page);
+        setScreen(webView);
         webView.loadUrl(serverUrl);
     }
 
