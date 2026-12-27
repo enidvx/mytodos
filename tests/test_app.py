@@ -1,5 +1,6 @@
 import http.client
 import json
+import socket
 import tempfile
 import threading
 import unittest
@@ -115,8 +116,51 @@ class AppTestCase(unittest.TestCase):
             "POST", "/api/login", {"username": "alice", "password": "wrong"}
         )
         self.assertEqual(status, 401)
+        status, _, _ = self.request(
+            "POST",
+            "/api/login",
+            {"username": "' OR 1=1 --", "password": "' OR 1=1 --"},
+        )
+        self.assertEqual(status, 401)
         status, _, _ = self.request("GET", "/api/lists")
         self.assertEqual(status, 401)
+
+    def test_malformed_request_body_cannot_become_a_second_request(self):
+        request = (
+            f"POST /api/login HTTP/1.1\r\n"
+            f"Host: 127.0.0.1:{self.port}\r\n"
+            "Content-Type: application/json\r\n"
+            "Connection: keep-alive\r\n\r\n"
+            "{}POST /api/login HTTP/1.1\r\n"
+            f"Host: 127.0.0.1:{self.port}\r\n\r\n"
+        ).encode("ascii")
+        with socket.create_connection(("127.0.0.1", self.port), timeout=3) as client:
+            client.sendall(request)
+            client.shutdown(socket.SHUT_WR)
+            response = bytearray()
+            while chunk := client.recv(4096):
+                response.extend(chunk)
+
+        self.assertIn(b"HTTP/1.1 400", response)
+        self.assertIn(b"Connection: close", response)
+        self.assertNotIn(b"501 Unsupported method", response)
+
+    def test_sql_injection_payload_is_stored_as_data(self):
+        alice = self.login("alice", "correct horse battery staple")
+        payload = "'; DROP TABLE users; --"
+        status, created, _ = self.request(
+            "POST", "/api/lists", {"name": payload, "kind": "todo"}, alice
+        )
+        self.assertEqual(status, 201)
+
+        status, lists, _ = self.request("GET", "/api/lists", cookie=alice)
+        self.assertEqual(status, 200)
+        self.assertEqual(lists[0]["id"], created["id"])
+        self.assertEqual(lists[0]["name"], payload)
+
+        status, me, _ = self.request("GET", "/api/me", cookie=alice)
+        self.assertEqual(status, 200)
+        self.assertEqual(me["username"], "alice")
 
     def test_rejects_invalid_list_and_item_values(self):
         alice = self.login("alice", "correct horse battery staple")

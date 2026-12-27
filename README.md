@@ -35,6 +35,10 @@ Pass `--db /path/to/mytodos.sqlite3` before the CLI subcommand to manage a non-d
 
 Sign in with a provisioned username and password. Create grocery, chore, or to-do lists, add items, check them off, and remove items or lists. Other signed-in members of the same household see changes immediately. Household data is isolated from other households.
 
+The app opens in dark mode. Use the toggle in the top-right corner to switch to light mode; your choice is remembered in that browser.
+
+Database queries bind user-provided values as parameters, and list content is rendered as text rather than executable HTML. Malformed API requests are rejected and their connections closed.
+
 For access beyond the same machine, put the app behind an HTTPS reverse proxy, restrict access to trusted users, and set `MYTODOS_COOKIE_SECURE=1` in the server environment. The app itself is intentionally a small single-process service; SQLite provides persistence, while live notifications are shared between its web connections.
 
 ## Test

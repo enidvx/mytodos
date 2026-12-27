@@ -163,10 +163,14 @@ class HouseholdHandler(BaseHTTPRequestHandler):
 
     def _json(self, status, body, headers=None):
         payload = json.dumps(body, separators=(",", ":")).encode("utf-8")
+        if status >= HTTPStatus.BAD_REQUEST:
+            self.close_connection = True
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(payload)))
         self.send_header("Cache-Control", "no-store")
+        if status >= HTTPStatus.BAD_REQUEST:
+            self.send_header("Connection", "close")
         self._security_headers()
         for key, value in (headers or {}).items():
             self.send_header(key, value)

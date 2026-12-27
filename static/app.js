@@ -8,12 +8,30 @@ const listContent = document.querySelector("#list-content");
 const emptyState = document.querySelector("#empty-state");
 const itemList = document.querySelector("#item-list");
 const toast = document.querySelector("#toast");
+const themeToggle = document.querySelector("#theme-toggle");
+const themeColor = document.querySelector('meta[name="theme-color"]');
 
 const kindLabels = { grocery: "Groceries", chores: "Chores", todo: "To-do" };
 let lists = [];
 let activeListId = null;
 let eventSource = null;
 let toastTimer;
+
+function setTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  const switchTo = theme === "dark" ? "light" : "dark";
+  themeToggle.setAttribute("aria-label", `Switch to ${switchTo} mode`);
+  themeToggle.setAttribute("aria-pressed", String(theme === "dark"));
+  themeToggle.title = `Switch to ${switchTo} mode`;
+  themeToggle.firstElementChild.textContent = theme === "dark" ? "☼" : "☾";
+  themeColor.content = theme === "dark" ? "#151c18" : "#f6f7f4";
+  localStorage.setItem("mytodos-theme", theme);
+}
+
+setTheme(localStorage.getItem("mytodos-theme") === "light" ? "light" : "dark");
+themeToggle.addEventListener("click", () => {
+  setTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
+});
 
 async function api(path, options = {}) {
   const response = await fetch(path, {
