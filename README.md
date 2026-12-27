@@ -26,10 +26,23 @@ Other administrator commands:
 ```sh
 python3 cli.py list-households
 python3 cli.py list-users
-python3 cli.py set-password alice
 ```
 
 Pass `--db /path/to/mytodos.sqlite3` before the CLI subcommand to manage a non-default database, for example `python3 cli.py --db /srv/mytodos.sqlite3 list-users`. The web server and CLI must use the same database.
+
+### Reset a user's password
+
+Use `list-users` to find the account name, then run:
+
+```sh
+python3 cli.py set-password alice
+```
+
+Enter and confirm the new password when prompted (at least 10 characters). The password is not echoed in the terminal, and the user's existing sessions are revoked. For a non-default database, pass `--db` before the command:
+
+```sh
+python3 cli.py --db /srv/mytodos.sqlite3 set-password alice
+```
 
 ## Use
 
