@@ -101,6 +101,111 @@ async function persistItemOrder(listId, itemIds) {
   }
 }
 
+let activeItemDrag = null;
+
+function getItemOrder() {
+  return [...itemList.querySelectorAll(".item-row")]
+    .map((row) => Number(row.dataset.itemId));
+}
+
+function moveItemRow(row, clientY) {
+  const rows = [...itemList.querySelectorAll(".item-row")]
+    .filter((itemRow) => itemRow !== row);
+  const target = rows.find((itemRow) => {
+    const bounds = itemRow.getBoundingClientRect();
+    return clientY < bounds.top + bounds.height / 2;
+  });
+  if (target) itemList.insertBefore(row, target);
+  else itemList.append(row);
+}
+
+async function finishItemDrag(commit) {
+  const drag = activeItemDrag;
+  if (!drag) return;
+  activeItemDrag = null;
+  drag.row.classList.remove("dragging");
+  if (!commit) {
+    render();
+    return;
+  }
+  const itemIds = getItemOrder();
+  if (itemIds.some((id, index) => id !== drag.originalOrder[index])) {
+    await persistItemOrder(drag.listId, itemIds);
+  }
+}
+
+itemList.addEventListener("pointerdown", (event) => {
+  const handle = event.target.closest(".item-drag-handle");
+  if (!handle || event.pointerType !== "touch" || !event.isPrimary) return;
+  event.preventDefault();
+  const row = handle.closest(".item-row");
+  const list = lists.find((entry) => entry.id === activeListId);
+  if (!row || !list || activeItemDrag) return;
+  activeItemDrag = {
+    row,
+    listId: list.id,
+    pointerId: event.pointerId,
+    originalOrder: getItemOrder(),
+  };
+  row.classList.add("dragging");
+  handle.setPointerCapture(event.pointerId);
+});
+
+window.addEventListener("pointermove", (event) => {
+  if (
+    !activeItemDrag
+    || activeItemDrag.pointerId !== event.pointerId
+    || event.pointerType !== "touch"
+  ) return;
+  event.preventDefault();
+  moveItemRow(activeItemDrag.row, event.clientY);
+});
+
+window.addEventListener("pointerup", (event) => {
+  if (activeItemDrag?.pointerId !== event.pointerId) return;
+  moveItemRow(activeItemDrag.row, event.clientY);
+  void finishItemDrag(true);
+});
+
+window.addEventListener("pointercancel", (event) => {
+  if (activeItemDrag?.pointerId === event.pointerId) void finishItemDrag(false);
+});
+
+itemList.addEventListener("dragstart", (event) => {
+  const handle = event.target.closest(".item-drag-handle");
+  const row = handle?.closest(".item-row");
+  const list = lists.find((entry) => entry.id === activeListId);
+  if (!handle || !row || !list) {
+    event.preventDefault();
+    return;
+  }
+  activeItemDrag = {
+    row,
+    listId: list.id,
+    originalOrder: getItemOrder(),
+  };
+  event.dataTransfer.effectAllowed = "move";
+  event.dataTransfer.setData("text/plain", row.dataset.itemId);
+  row.classList.add("dragging");
+});
+
+itemList.addEventListener("dragover", (event) => {
+  if (!activeItemDrag || activeItemDrag.pointerId !== undefined) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = "move";
+});
+
+itemList.addEventListener("drop", (event) => {
+  if (!activeItemDrag || activeItemDrag.pointerId !== undefined) return;
+  event.preventDefault();
+  moveItemRow(activeItemDrag.row, event.clientY);
+  void finishItemDrag(true);
+});
+
+itemList.addEventListener("dragend", () => {
+  if (activeItemDrag?.pointerId === undefined) void finishItemDrag(false);
+});
+
 function createListButton(list) {
   const button = document.createElement("button");
   button.type = "button";
@@ -212,52 +317,9 @@ function render() {
     dragHandle.type = "button";
     dragHandle.className = "item-drag-handle";
     dragHandle.textContent = "⠿";
+    dragHandle.draggable = true;
     dragHandle.setAttribute("aria-label", `Reorder ${item.text}`);
     dragHandle.title = "Drag to reorder; use the arrow keys to move";
-
-    let dragPointerId = null;
-    let dragStartOrder = [];
-    const getCurrentOrder = () => [...itemList.querySelectorAll(".item-row")]
-      .map((itemRow) => Number(itemRow.dataset.itemId));
-
-    dragHandle.addEventListener("pointerdown", (event) => {
-      if (!event.isPrimary || event.button !== 0 || dragPointerId !== null) return;
-      event.preventDefault();
-      dragPointerId = event.pointerId;
-      dragStartOrder = getCurrentOrder();
-      row.classList.add("dragging");
-      dragHandle.setPointerCapture(event.pointerId);
-    });
-
-    dragHandle.addEventListener("pointermove", (event) => {
-      if (event.pointerId !== dragPointerId) return;
-      event.preventDefault();
-      const siblings = [...itemList.querySelectorAll(".item-row")]
-        .filter((itemRow) => itemRow !== row);
-      const target = siblings.find((itemRow) => {
-        const bounds = itemRow.getBoundingClientRect();
-        return event.clientY < bounds.top + bounds.height / 2;
-      });
-      if (target) itemList.insertBefore(row, target);
-      else itemList.append(row);
-    });
-
-    const finishDrag = async (commit) => {
-      if (dragPointerId === null) return;
-      dragPointerId = null;
-      row.classList.remove("dragging");
-      const nextOrder = getCurrentOrder();
-      const changed = nextOrder.some((id, index) => id !== dragStartOrder[index]);
-      dragStartOrder = [];
-      if (!commit) {
-        render();
-      } else if (changed) {
-        await persistItemOrder(list.id, nextOrder);
-      }
-    };
-
-    dragHandle.addEventListener("pointerup", () => finishDrag(true));
-    dragHandle.addEventListener("pointercancel", () => finishDrag(false));
     dragHandle.addEventListener("keydown", (event) => {
       const direction = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
       if (!direction) return;

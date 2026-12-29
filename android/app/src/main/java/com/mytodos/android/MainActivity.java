@@ -1,6 +1,7 @@
 package com.mytodos.android;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Typeface;
@@ -21,7 +22,10 @@ import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.webkit.WebChromeClient;
 import android.webkit.WebViewClient;
+import android.webkit.JsPromptResult;
+import android.webkit.JsResult;
 import android.net.http.SslError;
 import android.widget.Button;
 import android.widget.EditText;
@@ -199,6 +203,53 @@ public final class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             settings.setSafeBrowsingEnabled(true);
         }
+        webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onJsConfirm(
+                WebView view, String url, String message, JsResult result
+            ) {
+                if (!isSameHttpsOrigin(Uri.parse(url))) {
+                    result.cancel();
+                    return true;
+                }
+                new AlertDialog.Builder(MainActivity.this)
+                    .setTitle("MyTodos")
+                    .setMessage(message)
+                    .setPositiveButton("Confirm", (dialog, which) -> result.confirm())
+                    .setNegativeButton("Cancel", (dialog, which) -> result.cancel())
+                    .setOnCancelListener(dialog -> result.cancel())
+                    .show();
+                return true;
+            }
+
+            @Override
+            public boolean onJsPrompt(
+                WebView view,
+                String url,
+                String message,
+                String defaultValue,
+                JsPromptResult result
+            ) {
+                if (!isSameHttpsOrigin(Uri.parse(url))) {
+                    result.cancel();
+                    return true;
+                }
+                EditText input = new EditText(MainActivity.this);
+                input.setSingleLine(true);
+                input.setText(defaultValue);
+                input.setSelection(input.length());
+                input.setPadding(dp(20), dp(8), dp(20), dp(8));
+                new AlertDialog.Builder(MainActivity.this)
+                    .setTitle(message)
+                    .setView(input)
+                    .setPositiveButton("Save", (dialog, which) ->
+                        result.confirm(input.getText().toString()))
+                    .setNegativeButton("Cancel", (dialog, which) -> result.cancel())
+                    .setOnCancelListener(dialog -> result.cancel())
+                    .show();
+                return true;
+            }
+        });
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {

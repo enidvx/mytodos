@@ -136,14 +136,6 @@ cd android
 ./gradlew copyDebugApk
 ```
 
-On local machine, the downloaded Gradle and Android SDK are kept under `$HOME/temp/android-builds`. To build with that cached toolchain:
-
-```sh
-ANDROID_HOME=$HOME/temp/android-builds/android-sdk \
-ANDROID_SDK_ROOT=$HOME/temp/android-builds/android-sdk \
-$HOME/temp/android-builds/gradle/gradle-8.9/bin/gradle copyDebugApk
-```
-
 Install that APK on an Android device to try it. This debug build is for personal/testing installs, not Play Store publishing.
 
 ## Test
